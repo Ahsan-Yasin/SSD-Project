@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <meta name="description" content="Add a new employee record to the StaffHub prototype.">
+    <title>Add Employee | StaffHub</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="js/main.js" defer></script>
+    <script src="js/api.js" defer></script>
+    <script src="js/staffhub-data.js" defer></script>
+    <script src="js/add-employee.js" defer></script>
+</head>
+
+<body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="index.html" aria-label="StaffHub home">
+                <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+                <span>StaffHub</span>
+            </a>
+            <button class="nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false"
+                aria-controls="site-nav">
+                <span></span><span></span><span></span>
+            </button>
+            <nav class="site-nav portal-nav" id="site-nav" aria-label="Employee navigation">
+                <a href="portal.html">Dashboard</a>
+                <a href="add-employee.html" aria-current="page">Add employee</a>
+                <a href="directory.html">Employee directory</a>
+                <button class="button button-quiet nav-logout" id="logout-button" type="button">Log out</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="portal-main content-width" id="main-content">
+        <section class="welcome-section" aria-labelledby="page-title">
+            <div>
+                <p class="eyebrow">HR workspace &middot; Module 1</p>
+                <h1 id="page-title">Add an employee record</h1>
+                <p class="welcome-subtitle">Create a work profile so the new employee appears in the directory.</p>
+            </div>
+            <dl class="employee-details">
+                <div>
+                    <dt>Employees in directory</dt>
+                    <dd id="employee-total">0</dd>
+                </div>
+                <div>
+                    <dt>Recent records</dt>
+                    <dd id="added-total">0</dd>
+                </div>
+            </dl>
+        </section>
+
+        <div class="demo-banner" role="note">
+            <span class="demo-indicator" aria-hidden="true"></span>
+            Employee profiles are stored in the StaffHub database. Only HR and administrator accounts can add records.
+        </div>
+        <p class="form-message form-message-error" id="employee-page-error" role="alert" hidden></p>
+
+        <div class="portal-columns">
+            <section class="portal-section" aria-labelledby="form-title">
+                <div class="section-heading">
+                    <p class="eyebrow">New record</p>
+                    <h2 id="form-title">Employee details</h2>
+                    <p>Only work information is collected. Do not enter CNIC, salary or home address.</p>
+                </div>
+
+                <form id="employee-form" class="form-stack" novalidate>
+                    <p class="form-message form-message-error" id="employee-form-error" role="alert" hidden></p>
+                    <div class="form-message form-message-success" id="employee-form-success" role="status" hidden>
+                        <p id="employee-form-success-text"></p>
+                        <a class="text-link" id="view-in-directory" href="directory.html">View in directory &rarr;</a>
+                    </div>
+
+                    <div class="field-group">
+                        <label for="full-name">Full name</label>
+                        <input id="full-name" name="fullName" type="text" maxlength="60" autocomplete="off" required
+                            aria-describedby="full-name-hint full-name-error">
+                        <p class="field-hint" id="full-name-hint">Letters, spaces, apostrophes and hyphens only.</p>
+                        <p class="field-error" id="full-name-error"></p>
+                    </div>
+
+                    <div class="date-fields">
+                        <div class="field-group">
+                            <label for="employee-id">Employee ID</label>
+                            <input id="employee-id" name="employeeId" type="text" maxlength="8" autocomplete="off"
+                                placeholder="EMP-0000" required aria-describedby="employee-id-hint employee-id-error">
+                            <div class="field-meta">
+                                <p class="field-hint" id="employee-id-hint">Format EMP-0000.</p>
+                                <button class="link-button" id="suggest-id" type="button">Use next ID</button>
+                            </div>
+                            <p class="field-error" id="employee-id-error"></p>
+                        </div>
+                        <div class="field-group">
+                            <label for="join-date">Joining date</label>
+                            <input id="join-date" name="joinDate" type="date" required
+                                aria-describedby="join-date-error">
+                            <p class="field-error" id="join-date-error"></p>
+                        </div>
+                    </div>
+
+                    <div class="field-group">
+                        <label for="work-email">Work email</label>
+                        <input id="work-email" name="workEmail" type="email" maxlength="80" autocomplete="off"
+                            inputmode="email" placeholder="name.surname@staffhub.example" required
+                            aria-describedby="work-email-error">
+                        <p class="field-error" id="work-email-error"></p>
+                    </div>
+
+                    <div class="date-fields">
+                        <div class="field-group">
+                            <label for="department">Department</label>
+                            <select id="department" name="department" required aria-describedby="department-error">
+                                <option value="">Choose a department</option>
+                            </select>
+                            <p class="field-error" id="department-error"></p>
+                        </div>
+                        <div class="field-group">
+                            <label for="designation">Designation</label>
+                            <input id="designation" name="designation" type="text" maxlength="50" autocomplete="off"
+                                required aria-describedby="designation-error">
+                            <p class="field-error" id="designation-error"></p>
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button class="button button-primary" type="submit">Add employee</button>
+                        <button class="button button-secondary" type="reset">Clear form</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="portal-section" aria-labelledby="recent-title">
+                <div class="section-heading">
+                    <p class="eyebrow">From the database</p>
+                    <h2 id="recent-title">Recent employee records</h2>
+                    <p>The latest stored employee records appear here and in the directory.</p>
+                </div>
+                <ul class="leave-list" id="recent-list" aria-label="Recently added employees"></ul>
+                <p class="empty-state" id="recent-empty" hidden>No employee records are available.</p>
+            </section>
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <div class="footer-inner content-width">
+            <a class="brand footer-brand" href="index.html">
+                <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+                <span>StaffHub</span>
+            </a>
+            <p>Employee services, designed around your workday.</p>
+            <small>&copy; <span data-current-year></span> StaffHub prototype</small>
+        </div>
+    </footer>
+</body>
+
+</html>

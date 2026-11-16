@@ -9,6 +9,8 @@
     <title>Employee Portal | StaffHub</title>
     <link rel="stylesheet" href="css/style.css">
     <script src="js/main.js" defer></script>
+    <script src="js/api.js" defer></script>
+    <script src="js/staffhub-data.js" defer></script>
     <script src="js/portal.js" defer></script>
 </head>
 
@@ -28,6 +30,8 @@
                 <a href="#leave-request">Request leave</a>
                 <a href="#leave-history">Leave history</a>
                 <a href="#announcements">Announcements</a>
+                <a href="add-employee.html">Add employee</a>
+                <a href="directory.html">Employee directory</a>
                 <button class="button button-quiet nav-logout" id="logout-button" type="button">Log out</button>
             </nav>
         </div>
@@ -37,25 +41,53 @@
         <section class="welcome-section" aria-labelledby="welcome-title">
             <div>
                 <p class="eyebrow">Employee portal</p>
-                <h1 id="welcome-title">Good morning, Samira.</h1>
-                <p class="welcome-subtitle">Here is your workday overview.</p>
+                <h1 id="welcome-title">Your workday overview</h1>
+                <p class="welcome-subtitle">Your profile and company updates, in one place.</p>
             </div>
             <dl class="employee-details">
                 <div>
                     <dt>Department</dt>
-                    <dd>Customer Success</dd>
+                    <dd id="profile-department">Loading…</dd>
                 </div>
                 <div>
                     <dt>Employee ID</dt>
-                    <dd>EMP-0042</dd>
+                    <dd id="profile-employee-id">Loading…</dd>
                 </div>
             </dl>
         </section>
 
         <div class="demo-banner" role="note">
             <span class="demo-indicator" aria-hidden="true"></span>
-            Demo data only. Leave requests are not sent to an employer.
+            Your profile, leave balances and requests are retrieved from the StaffHub database.
         </div>
+
+        <section class="module-section" aria-labelledby="modules-title">
+            <div class="section-heading compact-heading">
+                <div>
+                    <p class="eyebrow">Workspace modules</p>
+                    <h2 id="modules-title">People tools</h2>
+                </div>
+                <p class="balance-caption">Activity 3 modules</p>
+            </div>
+            <div class="module-grid">
+                <a class="module-card" href="add-employee.html">
+                    <span class="module-number" aria-hidden="true">01</span>
+                    <div>
+                        <h3>Add employee</h3>
+                        <p>HR creates a new employee work profile.</p>
+                    </div>
+                    <span class="feature-arrow" aria-hidden="true">&rarr;</span>
+                </a>
+                <a class="module-card" href="directory.html">
+                    <span class="module-number" aria-hidden="true">02</span>
+                    <div>
+                        <h3>Employee directory</h3>
+                        <p>Search, filter and view colleagues' work details.</p>
+                    </div>
+                    <span class="feature-arrow" aria-hidden="true">&rarr;</span>
+                </a>
+            </div>
+        </section>
 
         <section class="balance-section" aria-labelledby="balance-title">
             <div class="section-heading compact-heading">
@@ -68,17 +100,17 @@
             <div class="balance-grid">
                 <article class="balance-item balance-primary">
                     <h3>Annual</h3>
-                    <p class="balance-value"><span>12</span> days</p>
+                    <p class="balance-value"><span id="balance-annual">—</span> days</p>
                     <p class="balance-detail">of 20 days per year</p>
                 </article>
                 <article class="balance-item">
                     <h3>Sick</h3>
-                    <p class="balance-value"><span>8</span> days</p>
+                    <p class="balance-value"><span id="balance-sick">—</span> days</p>
                     <p class="balance-detail">of 10 days per year</p>
                 </article>
                 <article class="balance-item">
                     <h3>Casual</h3>
-                    <p class="balance-value"><span>4</span> days</p>
+                    <p class="balance-value"><span id="balance-casual">—</span> days</p>
                     <p class="balance-detail">of 6 days per year</p>
                 </article>
             </div>
@@ -155,37 +187,7 @@
                     </select>
                 </div>
                 <p class="visually-hidden" id="history-status" aria-live="polite"></p>
-                <ul class="leave-list" id="leave-list" aria-label="Your leave requests">
-                    <li class="leave-item" data-status="pending" data-request-id="sample-pending">
-                        <div class="leave-item-main">
-                            <div class="leave-item-heading">
-                                <h3>Annual leave</h3><span class="status-badge status-pending">Pending</span>
-                            </div>
-                            <p class="leave-dates"><time datetime="2026-10-15">15 Oct 2026</time> to <time
-                                    datetime="2026-10-16">16 Oct 2026</time></p>
-                        </div>
-                        <button class="text-button cancel-request" type="button" data-action="cancel"
-                            aria-label="Cancel pending annual leave request">Cancel request</button>
-                    </li>
-                    <li class="leave-item" data-status="approved" data-request-id="sample-approved">
-                        <div class="leave-item-main">
-                            <div class="leave-item-heading">
-                                <h3>Casual leave</h3><span class="status-badge status-approved">Approved</span>
-                            </div>
-                            <p class="leave-dates"><time datetime="2026-08-07">7 Aug 2026</time> to <time
-                                    datetime="2026-08-07">7 Aug 2026</time></p>
-                        </div>
-                    </li>
-                    <li class="leave-item" data-status="rejected" data-request-id="sample-rejected">
-                        <div class="leave-item-main">
-                            <div class="leave-item-heading">
-                                <h3>Annual leave</h3><span class="status-badge status-rejected">Rejected</span>
-                            </div>
-                            <p class="leave-dates"><time datetime="2026-07-20">20 Jul 2026</time> to <time
-                                    datetime="2026-07-21">21 Jul 2026</time></p>
-                        </div>
-                    </li>
-                </ul>
+                <ul class="leave-list" id="leave-list" aria-label="Your leave requests" aria-busy="true"></ul>
                 <p class="empty-state" id="empty-history" hidden>No requests match this status.</p>
             </section>
         </div>
@@ -196,24 +198,11 @@
                     <p class="eyebrow">From your team</p>
                     <h2 id="announcements-title">Announcements</h2>
                 </div>
-                <p class="balance-caption">Latest updates</p>
+                <p class="balance-caption">From the database</p>
             </div>
-            <div class="announcement-list">
-                <article class="announcement-row">
-                    <time datetime="2026-09-28">28 Sep 2026</time>
-                    <div>
-                        <h3>Quarterly all-hands</h3>
-                        <p>Join the company update on Thursday, 8 October at 10:00 in the main meeting room.</p>
-                    </div>
-                </article>
-                <article class="announcement-row">
-                    <time datetime="2026-09-24">24 Sep 2026</time>
-                    <div>
-                        <h3>Benefits portal maintenance</h3>
-                        <p>The benefits portal will be unavailable on Saturday, 3 October from 09:00 to 11:00.</p>
-                    </div>
-                </article>
-            </div>
+            <div class="announcement-list" id="announcement-list" aria-busy="true"></div>
+            <p class="empty-state" id="announcement-empty" hidden>No announcements are available.</p>
+            <p class="form-message form-message-error" id="portal-error" role="alert" hidden></p>
         </section>
     </main>
 

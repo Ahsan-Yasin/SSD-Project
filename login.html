@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="css/style.css">
     <script src="js/main.js" defer></script>
     <script src="js/password_strength_helper.js" defer></script>
+    <script src="js/api.js" defer></script>
     <script src="js/login.js" defer></script>
 </head>
 
@@ -41,8 +42,8 @@
             </div>
 
             <div class="prototype-notice" role="note">
-                <strong>Prototype only</strong>
-                <p>No real authentication yet. Do not enter real credentials.</p>
+                <strong>Connected demo</strong>
+                <p>Your login is verified by the StaffHub backend. Demo accounts are listed in the project README.</p>
             </div>
 
             <form id="login-form" class="form-stack" novalidate>
@@ -68,12 +69,12 @@
                 <button class="button button-primary button-wide" type="submit">Log in</button>
             </form>
 
-            <p class="account-note">HR and Administrator staff use the same login; access depends on your account.</p>
+            <p class="account-note">HR and employee permissions are enforced by the backend.</p>
             <a class="text-link back-link" href="index.html">&larr; Back to home</a>
         </section>
         <aside class="login-aside" aria-label="Privacy reminder">
             <span class="aside-rule" aria-hidden="true"></span>
-            <p>Your employee workspace is designed to show only your own work information.</p>
+            <p>The portal shows role-appropriate work details and keeps leave requests tied to your account.</p>
             <small>Demo data is used in this prototype.</small>
         </aside>
     </main>

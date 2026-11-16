@@ -1,68 +1,59 @@
-# StaffHub — Employee Management System
+# StaffHub: Employee Management System
 
-StaffHub is a static, employee-first prototype for viewing a limited employee profile, checking leave balances, submitting and tracking leave requests, and reading internal announcements. It uses plain HTML, CSS, and vanilla JavaScript with no framework, package installation, build step, CDN, or external assets.
+StaffHub is the existing semester project, now connected to a Node.js/Express backend and SQLite database. It includes a verified login, a role-protected employee creation module, a protected employee directory, persistent leave requests, employee balances and announcements.
 
-## Project structure
-
-```text
-staffhub/
-  index.html
-  login.html
-  portal.html
-  404.html
-  css/
-    style.css
-  js/
-    main.js
-    login.js
-    portal.js
-    password_strength_helper.js
-  vercel.json
-  README.md
-```
+The single Activity 6 submission archive is `Deliverables/StaffHub_Activity6_Submission.zip`.
 
 ## Run locally
 
-Open `index.html` in a browser, or serve the folder with a local static server. For example, from inside `staffhub/`:
+Requirements: Node.js 20 or newer.
 
-```sh
-python -m http.server 8000
+```powershell
+npm install
+npm start
 ```
 
-Then visit `http://localhost:8000`. The prototype uses a non-sensitive `sessionStorage` flag to demonstrate the login-to-portal flow. A validly formatted email and any non-empty password continue to the demo portal; no credential is checked or stored. Leave requests are held only in the current page and disappear when it is reloaded or logged out.
+Open `http://127.0.0.1:3000`. On first startup, StaffHub creates `data/staffhub.sqlite`, applies the schema, and inserts fictional demo data. The local server prints demo credentials:
 
-## Security notes
+| Role | Email | Password |
+| --- | --- | --- |
+| HR | `hr@staffhub.example` | `StaffHubAdmin!2026` |
+| Employee | `samira.malik@staffhub.example` | `StaffHubUser!2026` |
 
-- Hiding a button or page in the browser is **not a security control**. Frontend code and browser storage can be inspected or changed by a user. The portal's `sessionStorage` flag only demonstrates navigation and must never be treated as authentication or authorization.
-- The future backend must enforce server-side role-based access control (RBAC) on every request, verify that employees can access only their own records, hash passwords with a modern password-hashing algorithm, require HTTPS, validate and normalize input server-side, protect state-changing requests against CSRF, and write appropriate audit logs.
-- The login form uses browser-side format checks for usability, not as a security boundary. Production authentication must use a generic credential-failure response and appropriate rate limiting.
-- User-entered leave reasons are inserted with `textContent`, not `innerHTML`, to reduce cross-site scripting (XSS) risk in this prototype. Server-side output encoding is still required later.
-- Login email and leave-reason inputs are trimmed and bounded; invalid required fields, formats, and reason lengths receive visible field messages.
-- The optional supporting-document picker accepts PDF, JPG, and PNG extensions up to 5 MB. Files are not uploaded or persisted. Extension and size checks are only client-side screening and do not verify file contents.
-- `password_strength_helper.js` exposes the supplied `checkPasswordStrength(password)` function. The login demo shows its result while typing; the password itself is never stored. This feedback is not authentication or a substitute for server-side password controls.
-- Logout removes the prototype access flag and resets temporary form, filter, dialog, and in-memory request state.
-- The leave form collects only type, dates, and a short optional reason. Employees are told not to include medical details. The interface does not expose salary, national ID, bank details, or other employees' records.
-- `noindex` is a crawler hint, not access control. The Vercel response headers add a restrictive Content Security Policy, MIME-sniffing protection, clickjacking protection, and a no-referrer policy.
+These are public local-demo accounts only. Do not use real or reused passwords. To set the demo passwords before the first database seed, configure `STAFFHUB_HR_PASSWORD` and `STAFFHUB_EMPLOYEE_PASSWORD`. Existing accounts are not reset by reseeding.
 
-### Threats considered
+## Activity 6 implementation
 
-- **IDOR:** a future server must authorize each employee-record and leave-request identifier against the authenticated user.
-- **Privilege escalation:** role checks must be performed by the backend; an employee must not gain HR or administrator actions by editing the UI or requests.
-- **XSS:** user-provided text is rendered as text, not parsed markup; future server-rendered or stored content must also be encoded.
-- **Credential stuffing:** production login should use rate limiting, monitoring, and suitable account protections; credentials are not processed by this prototype.
+- **Backend/database:** `server/` contains the Express app; `database/schema.sql` defines SQLite tables; `database/seed.js` initializes fictional records.
+- **Module 1, Add Employee Record:** HR/Admin-only `POST /api/employees`; server-side field validation and uniqueness checks; the page reads recent and total records from the database.
+- **Module 2, Employee Directory:** authenticated `GET /api/employees` and `GET /api/employees/:id`; the existing search, department/status filters, sorting and details dialog use backend records.
+- **Authentication:** bcrypt password hashes, one-hour HS256 JWTs in HttpOnly/SameSite cookies, login rate limiting, logout and protected API routes.
+- **Authorization/data handling:** HR/Admin role enforcement for employee creation; authenticated employee directory; leave requests are tied to the signed-in user and cannot be read or canceled by another account. SQLite statements are parameterized.
+- **Portal integration:** profile, balances, announcements and leave requests are retrieved from SQLite. Leave requests can be created, retrieved, and canceled while pending.
+- **Input/error handling:** server-side validation, generic authentication/permission errors, and no database stack traces in API responses.
 
-## Prototype limitations
+API details and the live demonstration steps are in [docs/API.md](docs/API.md) and [docs/DEMONSTRATION.md](docs/DEMONSTRATION.md).
 
-There is no backend, database, real authentication, role enforcement, or server-side leave submission. The displayed employee, balances, history, and announcements are fictional sample data. Do not enter real credentials or sensitive personal information.
+## Test
 
-## Security activity test cases
+```powershell
+npm test
+```
 
-| Feature | Test input or action | Expected result | Actual result |
-| --- | --- | --- | --- |
-| Login validation | Submit with an invalid/empty email and an empty password | Inline field messages appear; no navigation occurs | Source checks confirm required-field and format checks; browser submission not automated here |
-| Leave validation | Submit without a leave type or dates; enter a one-character reason | Required fields and minimum reason length are reported; no request is added | Source checks confirm required fields and the minimum reason rule; browser submission not automated here |
-| XSS-safe rendering | Submit `<img src=x onerror=alert(1)>` as the reason | The text appears literally in history; no image handler or script executes | Renderer uses `textContent`; script execution was not browser-tested here |
-| File selection | Choose `notes.txt`, then a PDF larger than 5 MB | Both selections are rejected and a specific error appears | Source checks confirm extension/size rejection and clearing; picker interaction not browser-tested here |
-| Password feedback | Enter `short`, `Abcdef1!`, and `StrongPassphrase123!` | Feedback reports Weak, Moderate, and Strong respectively | Verified with the supplied helper in Node.js |
+The test suite creates an isolated temporary database and verifies JWT login, protected access, invalid/tampered token rejection, role restrictions, server validation, employee persistence and leave-request ownership. It does not modify the local demo database.
 
-Browser screenshots of the login validation and password-feedback states, the leave validation/file rejection state, and the rendered XSS test case still need to be captured for submission. Client-side checks are usability and demonstration controls only; they do not replace backend validation, authorization, upload inspection, or authentication.
+## Configuration and limitations
+
+- Development creates a temporary random JWT secret when `JWT_SECRET` is absent; all sessions expire when the process restarts. Production must set a random `JWT_SECRET` of at least 32 characters and run behind HTTPS.
+- `DATABASE_PATH` selects another SQLite file. The default local file is ignored by Git; the schema and seed scripts are the reproducible database setup deliverables.
+- This is a classroom prototype with fictional data, not a production HR system. It has no password reset or leave-approval workflow, and the supporting-document picker does not upload files.
+- `vercel.json` retains the project's static security headers. It does not host the Express backend; use `npm start` for the integrated local application.
+
+## Activity 3 module assignment
+
+| Module | Existing owner | Page |
+| --- | --- | --- |
+| Add Employee Record | Taneer (23F-3100) | `add-employee.html` |
+| Employee Directory | Ahsan (23F-3063) | `directory.html` |
+
+Both modules now communicate with the shared backend and SQLite database. Each group member should demonstrate and explain their own contribution as required by the activity.

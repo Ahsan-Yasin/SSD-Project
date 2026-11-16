@@ -47,7 +47,7 @@ loginForm.addEventListener("input", (event) => {
     }
 });
 
-loginForm.addEventListener("submit", (event) => {
+loginForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearLoginErrors();
 
@@ -75,14 +75,19 @@ loginForm.addEventListener("submit", (event) => {
         return;
     }
 
+    const submitButton = loginForm.querySelector('button[type="submit"]');
+    submitButton.disabled = true;
     try {
-        // This non-sensitive flag only demonstrates navigation. It is NOT real security; the backend must enforce authentication and authorization.
-        sessionStorage.setItem("staffhubDemoAccess", "active");
-    } catch {
-        loginError.textContent = "This browser cannot start the prototype session. Enable session storage and try again.";
+        await StaffHubApi.login(emailInput.value, passwordInput.value);
+        window.location.assign("portal.html");
+    } catch (error) {
+        loginError.textContent = error.message;
         loginError.hidden = false;
-        return;
+        if (error.status === 401) {
+            passwordInput.setAttribute("aria-invalid", "true");
+            passwordError.textContent = "Check your work email and password.";
+        }
+        submitButton.disabled = false;
+        passwordInput.focus();
     }
-
-    window.location.assign("portal.html");
 });

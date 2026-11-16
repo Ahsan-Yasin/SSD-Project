@@ -1,0 +1,24 @@
+StaffHub Activity 6 browser smoke evidence
+==========================================
+
+Test target: http://127.0.0.1:3000
+Date: 2026-11-16
+
+1. Login page loaded from the Express server.
+2. Employee account login succeeded and redirected to portal.html.
+3. Portal displayed the signed-in employee's database profile, leave balances,
+   stored leave history, and announcements.
+4. Employee directory loaded 9 employee records from SQLite and rendered the
+   search/filter controls and directory cards.
+5. HR account login succeeded. Add Employee loaded 9 database records and
+   displayed the HR-only entry form.
+6. Submitted EMP-0123 through the Add Employee browser form. The page reported
+   success and the total changed to 10.
+7. Followed "View in directory"; the directory returned 10 records and showed
+   the newly stored EMP-0123 record in the filtered result.
+8. Submitted an Annual leave request from the portal. It appeared in leave
+   history and remained visible after reloading the page.
+9. Logging out returned the browser to the public home page.
+
+The automated API test report in this folder covers token validation, role
+restrictions, server-side validation, duplicate handling, and leave ownership.

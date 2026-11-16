@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <meta name="description" content="Search and browse the StaffHub employee directory.">
+    <title>Employee Directory | StaffHub</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="js/main.js" defer></script>
+    <script src="js/api.js" defer></script>
+    <script src="js/staffhub-data.js" defer></script>
+    <script src="js/directory.js" defer></script>
+</head>
+
+<body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="index.html" aria-label="StaffHub home">
+                <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+                <span>StaffHub</span>
+            </a>
+            <button class="nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false"
+                aria-controls="site-nav">
+                <span></span><span></span><span></span>
+            </button>
+            <nav class="site-nav portal-nav" id="site-nav" aria-label="Employee navigation">
+                <a href="portal.html">Dashboard</a>
+                <a href="add-employee.html">Add employee</a>
+                <a href="directory.html" aria-current="page">Employee directory</a>
+                <button class="button button-quiet nav-logout" id="logout-button" type="button">Log out</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="portal-main content-width" id="main-content">
+        <section class="welcome-section" aria-labelledby="page-title">
+            <div>
+                <p class="eyebrow">Employee directory &middot; Module 2</p>
+                <h1 id="page-title">Find a colleague</h1>
+                <p class="welcome-subtitle">Search by name, employee ID or designation, then filter by team.</p>
+            </div>
+            <dl class="employee-details">
+                <div>
+                    <dt>Employees</dt>
+                    <dd id="stat-total">0</dd>
+                </div>
+                <div>
+                    <dt>On leave today</dt>
+                    <dd id="stat-leave">0</dd>
+                </div>
+            </dl>
+        </section>
+
+        <div class="demo-banner" role="note">
+            <span class="demo-indicator" aria-hidden="true"></span>
+            Employee records load from the database. The directory shows work details only; personal contact details and salary are not listed.
+        </div>
+        <p class="form-message form-message-error" id="directory-error" role="alert" hidden></p>
+
+        <form class="directory-toolbar" id="directory-form" role="search" novalidate>
+            <div class="field-group search-field">
+                <label for="directory-search">Search</label>
+                <input id="directory-search" name="q" type="search" maxlength="40" autocomplete="off"
+                    placeholder="e.g. Ayesha, EMP-0058 or Accountant" aria-describedby="directory-search-error">
+                <p class="field-error" id="directory-search-error"></p>
+            </div>
+            <div class="field-group">
+                <label for="department-filter">Department</label>
+                <select id="department-filter" name="department">
+                    <option value="all">All departments</option>
+                </select>
+            </div>
+            <div class="field-group">
+                <label for="status-filter">Status</label>
+                <select id="status-filter" name="status">
+                    <option value="all">All statuses</option>
+                    <option value="Active">Active</option>
+                    <option value="On leave">On leave</option>
+                </select>
+            </div>
+            <div class="field-group">
+                <label for="sort-order">Sort by</label>
+                <select id="sort-order" name="sort">
+                    <option value="name">Name (A&ndash;Z)</option>
+                    <option value="newest">Newest joiners</option>
+                    <option value="id">Employee ID</option>
+                </select>
+            </div>
+            <div class="toolbar-actions">
+                <button class="button button-primary" type="submit">Search</button>
+                <button class="button button-secondary" id="clear-filters" type="button">Clear</button>
+            </div>
+        </form>
+
+        <p class="result-count" id="result-count" aria-live="polite"></p>
+        <ul class="employee-grid" id="employee-grid" aria-label="Employees" aria-busy="true"></ul>
+        <p class="empty-state" id="directory-empty" hidden>No employees match your search. Try another name or clear
+            the filters.</p>
+    </main>
+
+    <dialog class="confirm-dialog" id="employee-dialog" aria-labelledby="employee-dialog-title">
+        <div class="dialog-content">
+            <p class="eyebrow" id="employee-dialog-id"></p>
+            <h2 id="employee-dialog-title"></h2>
+            <dl class="detail-list">
+                <div>
+                    <dt>Designation</dt>
+                    <dd id="detail-designation"></dd>
+                </div>
+                <div>
+                    <dt>Department</dt>
+                    <dd id="detail-department"></dd>
+                </div>
+                <div>
+                    <dt>Work email</dt>
+                    <dd id="detail-email"></dd>
+                </div>
+                <div>
+                    <dt>Joined</dt>
+                    <dd id="detail-joined"></dd>
+                </div>
+                <div>
+                    <dt>Status</dt>
+                    <dd id="detail-status"></dd>
+                </div>
+            </dl>
+            <p class="field-hint">Only work details are shown. HR records are not visible in the directory.</p>
+            <div class="dialog-actions">
+                <button class="button button-secondary" id="close-dialog" type="button">Close</button>
+            </div>
+        </div>
+    </dialog>
+
+    <footer class="site-footer">
+        <div class="footer-inner content-width">
+            <a class="brand footer-brand" href="index.html">
+                <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+                <span>StaffHub</span>
+            </a>
+            <p>Employee services, designed around your workday.</p>
+            <small>&copy; <span data-current-year></span> StaffHub prototype</small>
+        </div>
+    </footer>
+</body>
+
+</html>
