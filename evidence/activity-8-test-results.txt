@@ -1,0 +1,21 @@
+
+> staffhub-activity-6@1.0.0 test
+> node --test
+
+✔ authentication, authorization, employee modules and leave data are persisted securely (1526.3757ms)
+▶ Final Activity 8 security test matrix
+  ✔ protected HTML pages reject anonymous access (3.1824ms)
+  ✔ invalid and modified JWT cookies are rejected (2.4361ms)
+  ✔ cross-role page and API access are denied (4.1914ms)
+  ✔ leave ownership prevents another account from cancelling a request (2.0437ms)
+  ✔ unexpected, oversized and SQL-like inputs are rejected or rendered safely (42.9379ms)
+  ✔ logout clears the session cookie and blocks further access (400.3981ms)
+✔ Final Activity 8 security test matrix (456.5233ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3445.5795

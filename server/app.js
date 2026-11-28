@@ -118,7 +118,21 @@ function createApp({ db, jwtSecret, cookieSecure = false }) {
     };
 
     app.disable("x-powered-by");
-    app.use(helmet());
+    app.use(helmet({
+        contentSecurityPolicy: {
+            directives: {
+                "default-src": ["'self'"],
+                "base-uri": ["'self'"],
+                "form-action": ["'self'"],
+                "frame-ancestors": ["'none'"],
+                "object-src": ["'none'"],
+                "script-src": ["'self'"],
+                "style-src": ["'self'"],
+                "img-src": ["'self'", "data:"]
+            }
+        },
+        crossOriginEmbedderPolicy: false
+    }));
     app.use(express.json({ limit: "10kb" }));
     app.use(cookieParser());
     app.use("/api", (req, res, next) => {
@@ -323,15 +337,14 @@ function createApp({ db, jwtSecret, cookieSecure = false }) {
         }
     });
 
-    const publicPages = {
-        "/": "index.html",
-        "/index.html": "index.html",
-        "/login.html": "login.html",
-        "/portal.html": "portal.html",
-        "/add-employee.html": "add-employee.html",
-        "/directory.html": "directory.html"
-    };
-    app.get(Object.keys(publicPages), (req, res) => res.sendFile(path.join(root, publicPages[req.path])));
+    app.get(["/", "/index.html", "/login.html"], (req, res, next) => {
+        const publicPages = { "/": "index.html", "/index.html": "index.html", "/login.html": "login.html" };
+        res.sendFile(path.join(root, publicPages[req.path]));
+    });
+    app.get("/portal.html", requireAuth, (req, res) => res.sendFile(path.join(root, "portal.html")));
+    app.get("/directory.html", requireAuth, (req, res) => res.sendFile(path.join(root, "directory.html")));
+    app.get("/add-employee.html", requireAuth, requireRole("HR", "Admin"), (req, res) =>
+        res.sendFile(path.join(root, "add-employee.html")));
     app.get("/404.html", (req, res) => res.sendFile(path.join(root, "404.html")));
     app.use("/css", express.static(path.join(root, "css"), { index: false, dotfiles: "deny" }));
     app.use("/js", express.static(path.join(root, "js"), { index: false, dotfiles: "deny" }));
@@ -340,6 +353,9 @@ function createApp({ db, jwtSecret, cookieSecure = false }) {
     app.use((error, req, res, next) => {
         if (res.headersSent) {
             return next(error);
+        }
+        if (error && error.status === 413) {
+            return res.status(413).json({ error: "Request body is too large." });
         }
         if (error instanceof SyntaxError && error.status === 400 && "body" in error) {
             return res.status(400).json({ error: "Request body must be valid JSON." });

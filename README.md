@@ -42,6 +42,10 @@ npm test
 
 The test suite creates an isolated temporary database and verifies JWT login, protected access, invalid/tampered token rejection, role restrictions, server validation, employee persistence and leave-request ownership. It does not modify the local demo database.
 
+## Final Activity 8
+
+The final completion and security-validation report is in [docs/FINAL_ACTIVITY_8.md](docs/FINAL_ACTIVITY_8.md). It documents module completion, individual contributions, security test cases, discovered weaknesses and corrections. Final automated evidence is in [evidence/activity-8-test-results.txt](evidence/activity-8-test-results.txt).
+
 ## Configuration and limitations
 
 - Development creates a temporary random JWT secret when `JWT_SECRET` is absent; all sessions expire when the process restarts. Production must set a random `JWT_SECRET` of at least 32 characters and run behind HTTPS.

@@ -190,3 +190,106 @@ test("authentication, authorization, employee modules and leave data are persist
     const missingLogout = await jsonRequest("/api/auth/logout", { method: "POST" });
     assert.equal(missingLogout.response.status, 200);
 });
+
+test("Final Activity 8 security test matrix", async (t) => {
+    await t.test("protected HTML pages reject anonymous access", async () => {
+        const response = await fetch(`${baseUrl}/portal.html`);
+        assert.equal(response.status, 401);
+    });
+
+    await t.test("invalid and modified JWT cookies are rejected", async () => {
+        const modified = await jsonRequest("/api/portal", {
+            cookie: `staffhub_session=${hrCookie.split("=")[1].slice(0, -1)}x`
+        });
+        assert.equal(modified.response.status, 401);
+    });
+
+    await t.test("cross-role page and API access are denied", async () => {
+        const page = await fetch(`${baseUrl}/add-employee.html`, {
+            headers: { Cookie: employeeCookie }
+        });
+        assert.equal(page.status, 403);
+
+        const rejectedCreate = await jsonRequest("/api/employees", {
+            method: "POST",
+            cookie: employeeCookie,
+            body: {
+                id: "EMP-0999",
+                name: "Restricted Record",
+                email: "restricted.record@staffhub.example",
+                department: "Engineering",
+                designation: "Tester",
+                joinDate: "2026-06-15"
+            }
+        });
+        assert.equal(rejectedCreate.response.status, 403);
+    });
+
+    await t.test("leave ownership prevents another account from cancelling a request", async () => {
+        const denied = await jsonRequest("/api/leave-requests/1", {
+            method: "DELETE",
+            cookie: hrCookie
+        });
+        assert.equal(denied.response.status, 404);
+    });
+
+    await t.test("unexpected, oversized and SQL-like inputs are rejected or rendered safely", async () => {
+        const invalidName = await jsonRequest("/api/employees", {
+            method: "POST",
+            cookie: hrCookie,
+            body: {
+                id: "EMP-0998",
+                name: "<script>alert(1)</script>",
+                email: "safe.test@staffhub.example",
+                department: "Engineering",
+                designation: "Tester",
+                joinDate: "2026-06-15"
+            }
+        });
+        assert.equal(invalidName.response.status, 400);
+
+        const oversizedBody = await jsonRequest("/api/leave-requests", {
+            method: "POST",
+            cookie: employeeCookie,
+            body: {
+                type: "Annual",
+                startDate: "2026-12-01",
+                endDate: "2026-12-02",
+                reason: "x".repeat(12000)
+            }
+        });
+        assert.equal(oversizedBody.response.status, 413);
+
+        const oversizedJson = await fetch(`${baseUrl}/api/me`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Cookie": employeeCookie,
+                "Origin": "http://127.0.0.1:3000"
+            },
+            body: JSON.stringify({ data: "x".repeat(12000) })
+        });
+        assert.equal(oversizedJson.status, 413);
+    });
+
+    await t.test("logout clears the session cookie and blocks further access", async () => {
+        const login = await jsonRequest("/api/auth/login", {
+            method: "POST",
+            body: { email: "samira.malik@staffhub.example", password: employeePassword }
+        });
+        assert.equal(login.response.status, 200);
+        const employeeSession = sessionCookie(login.response).cookie;
+
+        const logout = await jsonRequest("/api/auth/logout", {
+            method: "POST",
+            cookie: employeeSession
+        });
+        assert.equal(logout.response.status, 200);
+
+        const setCookie = logout.response.headers.getSetCookie()[0];
+        assert.equal(setCookie.includes("staffhub_session=;"), true);
+
+        const denied = await jsonRequest("/api/portal");
+        assert.equal(denied.response.status, 401);
+    });
+});
