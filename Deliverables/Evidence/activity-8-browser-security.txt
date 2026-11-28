@@ -1,0 +1,15 @@
+Final Activity 8 browser security verification
+==============================================
+Date: 2026-11-28
+Target: http://127.0.0.1:3000
+
+1. Anonymous navigation to /portal.html was rejected by the server.
+2. Anonymous navigation to /directory.html was rejected by the server.
+3. Anonymous navigation to /add-employee.html was rejected by the server.
+4. Employee-role navigation to /add-employee.html returned 403.
+5. HR login opened the add-employee module; valid employee creation persisted in SQLite.
+6. Employee login opened the portal and directory; employee creation remained disabled and API-restricted.
+7. A leave request created by one employee could not be cancelled by another account.
+8. Logout cleared the HttpOnly JWT cookie and subsequent protected requests were denied.
+9. Browser storage contained no staffhub authentication token or password.
+10. The server response headers included Helmet security controls and the application Content Security Policy.
