@@ -69,3 +69,15 @@ Final test evidence is recorded in `evidence/activity-8-test-results.txt`. The s
 - Development Activities 1-7 deliverables already present under `Deliverables/`
 - Final Activity 8 report and test evidence
 - Individual module and contribution information
+
+## 8. Development Activities 1-7 mapping
+
+| Activity | Updated deliverable |
+|---|---|
+| 1 - Frontend prototype and navigation | `Previous_Activities/staffhub-development-activity-1.pdf` |
+| 2 - Role-based interfaces and functions | `Previous_Activities/ACTIVITY_2_UPDATED_ROLE_INTERFACES.md` |
+| 3 - Individual modules and integration | `Previous_Activities/23F-3100_Taneer_Activity3_Module1_AddEmployee.zip` and `Previous_Activities/23F-3063_Ahsan_Activity3_Module2_EmployeeDirectory.zip` |
+| 4 - Dependency matrix, graph and failure analysis | `Previous_Activities/23F-3100_Taneer_Activity4_DependencyMapping.zip` and `Previous_Activities/23F-3063_Ahsan_Activity4_DependencyMapping.zip` |
+| 5 - WSES assessment | `Previous_Activities/ACTIVITY_5_UPDATED_WSES_ASSESSMENT.md` |
+| 6 - Secure coding and testing | `Previous_Activities/StaffHub_Activity6_Submission.zip` |
+| 7 - Backend, database, JWT and technical documentation | `Previous_Activities/ACTIVITY_7_UPDATED_BACKEND_DOCUMENTATION.md` |
