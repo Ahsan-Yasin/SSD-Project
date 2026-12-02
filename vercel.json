@@ -1,25 +1,21 @@
 {
-    "headers": [
+    "version": 2,
+    "builds": [
         {
-            "source": "/(.*)",
-            "headers": [
-                {
-                    "key": "Content-Security-Policy",
-                    "value": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-                },
-                {
-                    "key": "X-Content-Type-Options",
-                    "value": "nosniff"
-                },
-                {
-                    "key": "X-Frame-Options",
-                    "value": "DENY"
-                },
-                {
-                    "key": "Referrer-Policy",
-                    "value": "no-referrer"
-                }
-            ]
+            "src": "api/index.js",
+            "use": "@vercel/node",
+            "config": {
+                "includeFiles": [
+                    "database/**",
+                    "server/**",
+                    "css/**",
+                    "js/**",
+                    "*.html"
+                ]
+            }
         }
+    ],
+    "routes": [
+        { "src": "/(.*)", "dest": "/api/index.js" }
     ]
 }
