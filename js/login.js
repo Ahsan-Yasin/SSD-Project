@@ -40,16 +40,6 @@ function updatePasswordStrength() {
     passwordStrength.dataset.strength = result.level.toLowerCase();
 }
 
-document.querySelectorAll(".demo-account").forEach((button) => {
-    button.addEventListener("click", () => {
-        emailInput.value = button.dataset.email;
-        passwordInput.value = button.dataset.password;
-        clearLoginErrors();
-        updatePasswordStrength();
-        passwordInput.focus();
-    });
-});
-
 loginForm.addEventListener("input", (event) => {
     clearLoginErrors();
     if (event.target === passwordInput) {

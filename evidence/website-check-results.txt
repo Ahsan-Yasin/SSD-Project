@@ -1,0 +1,61 @@
+StaffHub website check - https://ssd-sable.vercel.app
+Run at 2026-12-02T08:03:12.758Z
+
+== 1. Site is up ==
+  PASS  Server responds and the database is connected
+  PASS  Public page / loads
+  PASS  Public page /login.html loads
+  PASS  Public page /css/style.css loads
+  PASS  Public page /js/api.js loads
+  PASS  Unknown page shows the 404 page
+
+== 2. Login and sessions ==
+  PASS  HR, Samira and Bilal can all log in
+  PASS  Session cookie is HttpOnly, Secure, SameSite=Strict, Path=/
+  PASS  Users stay logged in across 60 requests at once (no instant logout)
+  PASS  Wrong password is rejected with a generic message
+  PASS  Injection attempt in the login form does not log in
+
+== 3. Access control ==
+  PASS  Signed-out visitor opening the portal is sent to the login page
+  PASS  Signed-out visitor gets 401 from the API
+  PASS  Tampered session cookie is rejected
+  PASS  Employee opening the HR page is sent back to the portal
+  PASS  HR can open the Add employee page
+  PASS  Employee cannot add employees through the API (403)
+  PASS  Request from another website is blocked (403)
+  PASS  Security headers are present (CSP, nosniff, frame protection)
+
+== 4. HR: employee directory and Add employee ==
+  PASS  Directory lists the seeded employees
+  PASS  HR adds a new employee
+  PASS  New employee shows up on every read (15/15)
+  PASS  Duplicate employee ID is rejected (409)
+  PASS  Invalid employee details are rejected (400)
+
+== 5. Employee: leave requests and attachments ==
+  PASS  Portal shows profile, leave balances and announcements
+  PASS  Samira submits a leave request
+  PASS  Script in the reason is stored as plain text (no XSS)
+  PASS  Leave request shows up on every read (15/15)
+  PASS  Past dates are rejected (400)
+  PASS  Fake PDF (an .exe renamed .pdf) is rejected (415)
+  PASS  File over 2 MB is rejected (413)
+  PASS  Samira uploads a real PDF
+  PASS  Samira downloads the same file every time (10/10)
+
+== 6. One employee cannot touch another employee's data ==
+  PASS  Bilal cannot see Samira's leave request
+  PASS  Bilal cannot download Samira's attachment (404)
+  PASS  Bilal cannot replace Samira's attachment (404)
+  PASS  Bilal cannot cancel Samira's request (404)
+
+== 7. Cancel and logout ==
+  PASS  Samira cancels her own request
+  PASS  Cancelled request and its file are gone
+  PASS  Logout works and clears the session cookie
+
+== Cleanup ==
+  removed test employee EMP-6573 (1)
+
+RESULT: ALL 40 CHECKS PASSED
