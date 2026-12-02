@@ -542,6 +542,7 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, re
         res.sendFile(path.join(root, "add-employee.html"));
     });
     app.get("/404.html", (req, res) => res.sendFile(path.join(root, "404.html")));
+    app.get("/security-tests.html", (req, res) => res.sendFile(path.join(root, "security-tests.html")));
     app.use("/css", express.static(path.join(root, "css"), { index: false, dotfiles: "deny" }));
     app.use("/js", express.static(path.join(root, "js"), { index: false, dotfiles: "deny" }));
     app.use("/api", (req, res) => res.status(404).json({ error: "API endpoint not found." }));

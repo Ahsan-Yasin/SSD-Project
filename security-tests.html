@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Live Security Tests | StaffHub</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="js/security-tests.js" defer></script>
+</head>
+<body class="st-body">
+    <main class="st-main" id="main-content">
+        <header class="st-head">
+            <div>
+                <h1>StaffHub live security tests</h1>
+                <p class="st-sub">Every test sends a real attack from this browser to <strong id="st-target"></strong> and shows what the server did.</p>
+            </div>
+            <div class="st-actions">
+                <label class="st-speed"><input type="checkbox" id="st-slow" checked> Slow mode (for presenting)</label>
+                <button type="button" class="st-run" id="st-run">Run all tests</button>
+            </div>
+        </header>
+        <section class="st-summary" aria-live="polite">
+            <div class="st-stat"><span id="st-total">0</span><small>tests run</small></div>
+            <div class="st-stat st-pass"><span id="st-passed">0</span><small>passed (attack blocked)</small></div>
+            <div class="st-stat st-fail"><span id="st-failed">0</span><small>failed</small></div>
+            <div class="st-bar"><div class="st-bar-fill" id="st-bar"></div></div>
+            <p class="st-result" id="st-result">Press "Run all tests" to start.</p>
+        </section>
+        <ol class="st-list" id="st-list"></ol>
+    </main>
+</body>
+</html>
