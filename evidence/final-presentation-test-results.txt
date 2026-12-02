@@ -1,34 +1,33 @@
-StaffHub final presentation - automated test results
-Date: 2026-12-02
-Command: npm test  (node --test, Node v24.12.0)
+StaffHub final presentation - automated security test results
+Date: 2026-12-02   Command: npm test   (isolated temporary SQLite database)
 
 
 > staffhub-activity-6@1.0.0 test
 > node --test
 
-✔ authentication, authorization, employee modules and leave data are persisted securely (1397.1376ms)
+✔ authentication, authorization, employee modules and leave data are persisted securely (1639.4411ms)
 ▶ Final Activity 8 security test matrix
-  ✔ protected HTML pages reject anonymous access (2.5269ms)
-  ✔ invalid and modified JWT cookies are rejected (3.3873ms)
-  ✔ cross-role page and API access are denied (6.9854ms)
-  ✔ leave ownership prevents another account from cancelling a request (3.3375ms)
-  ✔ unexpected, oversized and SQL-like inputs are rejected or rendered safely (8.8952ms)
-  ✔ logout clears the session cookie and blocks further access (387.3317ms)
-✔ Final Activity 8 security test matrix (414.146ms)
-✔ session cookie is scoped to the whole site so protected pages load after login (441.2088ms)
-✔ secure file handling: valid PDF upload, owner download and cleanup on cancel (40.3057ms)
+  ✔ protected HTML pages reject anonymous access (2.3028ms)
+  ✔ invalid and modified JWT cookies are rejected (2.6175ms)
+  ✔ cross-role page and API access are denied (7.1857ms)
+  ✔ leave ownership prevents another account from cancelling a request (3.3157ms)
+  ✔ unexpected, oversized and SQL-like inputs are rejected or rendered safely (9.7088ms)
+  ✔ logout clears the session cookie and blocks further access (419.4216ms)
+✔ Final Activity 8 security test matrix (446.2451ms)
+✔ session cookie is scoped to the whole site so protected pages load after login (453.4193ms)
+✔ secure file handling: valid PDF upload, owner download and cleanup on cancel (60.6548ms)
 ▶ Final presentation security test matrix (SEC-09 to SEC-18)
-  ✔ SEC-09 SQL injection in login is rejected without bypass (7.4345ms)
-  ✔ SEC-10 SQL-injection-like employee ID returns 404 (parameterised query) (6.4998ms)
-  ✔ SEC-11 stored XSS payload in a leave reason is returned as inert text (14.0419ms)
-  ✔ SEC-12 executable or HTML renamed to .pdf is rejected with 415 (28.9216ms)
-  ✔ SEC-13 upload larger than 2 MB is rejected with 413 (74.9551ms)
-  ✔ SEC-14 Employee 2 cannot download or replace Employee 1's attachment (368.3325ms)
-  ✔ SEC-15 upload and download without a session return 401 (8.4812ms)
-  ✔ SEC-16 path-traversal filename is stored under a random name and sanitised (26.0407ms)
-  ✔ SEC-18 cross-origin state-changing requests are rejected with 403 (8.3091ms)
-  ✔ SEC-17 login brute force is rate limited with 429 (3276.5474ms)
-✔ Final presentation security test matrix (SEC-09 to SEC-18) (3822.0993ms)
+  ✔ SEC-09 SQL injection in login is rejected without bypass (7.5813ms)
+  ✔ SEC-10 SQL-injection-like employee ID returns 404 (parameterised query) (3.2232ms)
+  ✔ SEC-11 stored XSS payload in a leave reason is returned as inert text (22.0393ms)
+  ✔ SEC-12 executable or HTML renamed to .pdf is rejected with 415 (65.7371ms)
+  ✔ SEC-13 upload larger than 2 MB is rejected with 413 (74.8966ms)
+  ✔ SEC-14 Employee 2 cannot download or replace Employee 1's attachment (481.5423ms)
+  ✔ SEC-15 upload and download without a session return 401 (7.9963ms)
+  ✔ SEC-16 path-traversal filename is stored under a random name and sanitised (23.1425ms)
+  ✔ SEC-18 cross-origin state-changing requests are rejected with 403 (6.4324ms)
+  ✔ SEC-17 login brute force is rate limited with 429 (3178.1341ms)
+✔ Final presentation security test matrix (SEC-09 to SEC-18) (3873.2547ms)
 ℹ tests 21
 ℹ suites 0
 ℹ pass 21
@@ -36,4 +35,4 @@ Command: npm test  (node --test, Node v24.12.0)
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 7652.6204
+ℹ duration_ms 8538.7813

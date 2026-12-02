@@ -1,0 +1,18 @@
+StaffHub - Secure Software Development Final Project
+Members: Ahsan (23F-3063), Taneer (23F-3100)
+
+LIVE URL:    https://ssd-sable.vercel.app
+Health check: https://ssd-sable.vercel.app/api/health
+GitHub repo: https://github.com/Ahsan-Yasin/SSD-Project
+
+Demo accounts (fictional, public classroom accounts)
+----------------------------------------------------
+Role                              Email                              Password
+HR (can add employees)            hr@staffhub.example                StaffHubAdmin!2026
+Employee 1                        samira.malik@staffhub.example      StaffHubUser!2026
+Employee 2 (cross-user tests)     bilal.ahmed@staffhub.example       StaffHubUser!2026
+
+Notes
+- All accounts and records are fictional demo data; never use real or reused passwords.
+- The live site runs as a Vercel serverless function; demo data resets to the seed on a cold start.
+- To run locally instead: npm install, npm test, npm start, then open http://127.0.0.1:3000.

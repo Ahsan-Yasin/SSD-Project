@@ -1,0 +1,39 @@
+StaffHub live security tests
+Target: https://ssd-sable.vercel.app
+Run at: 2026-12-02 12:34:01
+
+ID       | Test                                                       | Expected                           | Actual                                       | Result
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+HEALTH   | GET /api/health (site and database up)                     | 200                                | 200 {"status":"ok","database":"connected"}   | PASS
+SEC-01   | Open /portal.html with no session                          | 401                                | 401 Authentication required.                 | PASS
+SEC-01b  | GET /api/employees with no session                         | 401                                | 401 Authentication required.                 | PASS
+CFG-01   | Session cookie flags                                       | HttpOnly, SameSite=Strict, Secure  | HttpOnly, SameSite=Strict, Secure, Path=/    | PASS
+CFG-02   | Cookie Path covers pages (browser can open /portal.html)   | Path=/                             | Path=/                                       | PASS
+SEC-02   | Tampered JWT cookie -> /api/portal                         | 401                                | 401 Authentication required.                 | PASS
+SEC-03   | Employee POST /api/employees (HR only)                     | 403                                | 403 You do not have permission to perform... | PASS
+SEC-03b  | Employee opens /add-employee.html                          | 403                                | 403 You do not have permission to perform... | PASS
+SEC-05   | HR adds employee named <script>alert(1)</script>           | 400                                | 400 Enter a valid employee name (3–60 let... | PASS
+SEC-05b  | JSON body bigger than 10 KB                                | 413                                | 413 Request body is too large.               | PASS
+SEC-08   | HR adds duplicate ID EMP-0042                              | 409                                | 409 That employee ID is already in use.      | PASS
+SEC-10a  | Control: GET /api/employees/EMP-0042                       | 200                                | 200                                          | PASS
+SEC-10   | GET /api/employees/EMP-0042' OR '1'='1                     | 404                                | 404 Employee not found.                      | PASS
+SEC-07   | Login with wrong password (generic message)                | 401                                | 401 Invalid email or password.               | PASS
+SEC-09   | Login with ' OR '1'='1' -- as email+password               | 401, no cookie                     | 401 no cookie                                | PASS
+SEC-11   | Leave reason <img src=x onerror=alert(1)> stored as pla... | 201, returned unchanged as JSON    | 201, unchanged, application/json; charset... | PASS
+SEC-11b  | CSP blocks inline script (script-src 'self', frame-ance... | CSP header present                 | default-src 'self';base-uri 'self';font-s... | PASS
+HDR-01   | X-Content-Type-Options header                              | nosniff                            | nosniff                                      | PASS
+SEC-18   | POST from Origin https://evil.example (valid cookie)       | 403                                | 403 Request origin is not allowed.           | PASS
+SEC-15   | Upload with no session                                     | 401                                | 401 Authentication required.                 | PASS
+SEC-12   | Upload HTML/script file renamed to evil.pdf                | 415                                | 415 Only PDF, PNG or JPEG files are allowed. | PASS
+SEC-13   | Upload 2.5 MB PDF (limit 2 MB)                             | 413                                | 413 File is too large. The maximum size i... | PASS
+SEC-16   | Upload real PDF named ../../server/app.js.pdf              | 201, name sanitised                | 201 stored as 'app.js.pdf'                   | PASS
+SEC-16b  | Owner downloads own file (safe headers)                    | 200, attachment, nosniff           | 200, attachment; filename=a..., nosniff      | PASS
+SEC-04   | Bilal cancels Samira's leave request                       | 404                                | 404 Pending leave request not found.         | PASS
+SEC-14   | Bilal downloads Samira's attachment                        | 404                                | 404 Attachment not found.                    | PASS
+SEC-14b  | Bilal uploads to Samira's leave request                    | 404                                | 404 Pending leave request not found.         | PASS
+SEC-04b  | Bilal's leave list does not contain Samira's request       | 200, not listed                    | 200, not listed                              | PASS
+CLEAN    | Owner (Samira) cancels own request - cleanup               | 200                                | 200                                          | PASS
+SEC-06   | Logout clears the session cookie                           | 200, cookie expired                | 200, cookie expired                          | PASS
+SEC-06b  | After logout (no cookie) GET /api/me                       | 401                                | 401 Authentication required.                 | PASS
+
+31 passed, 0 failed, 31 total
