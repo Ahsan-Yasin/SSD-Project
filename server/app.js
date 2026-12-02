@@ -253,12 +253,12 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
         next();
     });
 
-    function requireAuth(req, res, next) {
+    // Returns the signed-in user for a valid session cookie, or null for a missing/invalid/expired one.
+    function sessionUser(req) {
         const token = req.cookies[COOKIE_NAME];
         if (!token) {
-            return res.status(401).json({ error: "Authentication required." });
+            return null;
         }
-
         try {
             const claims = jwt.verify(token, jwtSecret, {
                 issuer: JWT_ISSUER,
@@ -266,20 +266,45 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
                 algorithms: ["HS256"]
             });
             if (typeof claims.sub !== "string" || !/^\d+$/.test(claims.sub)) {
-                return res.status(401).json({ error: "Authentication required." });
+                return null;
             }
-            const user = publicUser(db, Number(claims.sub));
-            if (!user) {
-                return res.status(401).json({ error: "Authentication required." });
-            }
-            req.user = user;
-            next();
+            return publicUser(db, Number(claims.sub)) || null;
         } catch (error) {
             if (error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError) {
-                return res.status(401).json({ error: "Authentication required." });
+                return null;
             }
-            next(error);
+            throw error;
         }
+    }
+
+    function requireAuth(req, res, next) {
+        let user;
+        try {
+            user = sessionUser(req);
+        } catch (error) {
+            return next(error);
+        }
+        if (!user) {
+            return res.status(401).json({ error: "Authentication required." });
+        }
+        req.user = user;
+        next();
+    }
+
+    // Protected HTML pages send signed-out visitors to the login page instead of a raw JSON error.
+    function requirePageAuth(req, res, next) {
+        let user;
+        try {
+            user = sessionUser(req);
+        } catch (error) {
+            return next(error);
+        }
+        if (!user) {
+            res.set("Cache-Control", "no-store");
+            return res.redirect(302, "/login.html");
+        }
+        req.user = user;
+        next();
     }
 
     function requireRole(...roles) {
@@ -579,9 +604,9 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
         const publicPages = { "/": "index.html", "/index.html": "index.html", "/login.html": "login.html" };
         res.sendFile(path.join(root, publicPages[req.path]));
     });
-    app.get("/portal.html", requireAuth, (req, res) => res.sendFile(path.join(root, "portal.html")));
-    app.get("/directory.html", requireAuth, (req, res) => res.sendFile(path.join(root, "directory.html")));
-    app.get("/add-employee.html", requireAuth, requireRole("HR", "Admin"), (req, res) =>
+    app.get("/portal.html", requirePageAuth, (req, res) => res.sendFile(path.join(root, "portal.html")));
+    app.get("/directory.html", requirePageAuth, (req, res) => res.sendFile(path.join(root, "directory.html")));
+    app.get("/add-employee.html", requirePageAuth, requireRole("HR", "Admin"), (req, res) =>
         res.sendFile(path.join(root, "add-employee.html")));
     app.get("/404.html", (req, res) => res.sendFile(path.join(root, "404.html")));
     app.use("/css", express.static(path.join(root, "css"), { index: false, dotfiles: "deny" }));

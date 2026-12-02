@@ -194,8 +194,9 @@ test("authentication, authorization, employee modules and leave data are persist
 
 test("Final Activity 8 security test matrix", async (t) => {
     await t.test("protected HTML pages reject anonymous access", async () => {
-        const response = await fetch(`${baseUrl}/portal.html`);
-        assert.equal(response.status, 401);
+        const response = await fetch(`${baseUrl}/portal.html`, { redirect: "manual" });
+        assert.equal(response.status, 302);
+        assert.equal(response.headers.get("location"), "/login.html");
     });
 
     await t.test("invalid and modified JWT cookies are rejected", async () => {

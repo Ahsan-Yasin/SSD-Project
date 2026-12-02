@@ -1600,3 +1600,35 @@ h3 {
     overflow-wrap: anywhere;
     font-weight: 600;
 }
+
+.demo-accounts {
+    list-style: none;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.4rem;
+}
+
+.demo-account {
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.demo-account:hover,
+.demo-account:focus-visible {
+    background: rgba(0, 0, 0, 0.06);
+}
+
+.demo-account span {
+    font-weight: 700;
+    margin-right: 0.35rem;
+}
