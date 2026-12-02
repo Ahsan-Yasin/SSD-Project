@@ -99,7 +99,7 @@ function validateEmployee(input, db) {
     };
 }
 
-function createApp({ db, jwtSecret, cookieSecure = false }) {
+function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false }) {
     if (!db) {
         throw new Error("A connected SQLite database is required.");
     }
@@ -118,6 +118,11 @@ function createApp({ db, jwtSecret, cookieSecure = false }) {
     };
 
     app.disable("x-powered-by");
+    if (trustProxy) {
+        // Hosted behind one TLS-terminating proxy (Railway): trust it so req.protocol is "https",
+        // Secure cookies are sent and rate limiting uses the real client IP.
+        app.set("trust proxy", 1);
+    }
     app.use(helmet({
         contentSecurityPolicy: {
             directives: {

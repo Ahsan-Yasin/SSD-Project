@@ -66,10 +66,23 @@ function seedDatabase(db, options = {}) {
             });
         }
 
+        // Second employee account: used to demonstrate that one employee cannot read or cancel
+        // another employee's leave requests or attachments (broken access control / IDOR test).
+        if (!db.prepare("SELECT 1 FROM users WHERE email = ?").get("bilal.ahmed@staffhub.example")) {
+            insertUser.run({
+                email: "bilal.ahmed@staffhub.example",
+                passwordHash: bcrypt.hashSync(employeePassword, 12),
+                role: "Employee",
+                employeeId: "EMP-0051"
+            });
+        }
+
         const hr = db.prepare("SELECT id FROM users WHERE email = ?").get("hr@staffhub.example");
         const employee = db.prepare("SELECT id FROM users WHERE email = ?").get("samira.malik@staffhub.example");
+        const secondEmployee = db.prepare("SELECT id FROM users WHERE email = ?").get("bilal.ahmed@staffhub.example");
         insertBalance.run({ userId: hr.id });
         insertBalance.run({ userId: employee.id });
+        insertBalance.run({ userId: secondEmployee.id });
         insertRequest.run({ id: 1, userId: employee.id, type: "Casual", startDate: "2026-08-07", endDate: "2026-08-07", status: "Approved" });
         insertRequest.run({ id: 2, userId: employee.id, type: "Annual", startDate: "2026-07-20", endDate: "2026-07-21", status: "Rejected" });
         announcements.forEach((announcement) => insertAnnouncement.run(announcement));
@@ -80,6 +93,7 @@ function seedDatabase(db, options = {}) {
         hrEmail: "hr@staffhub.example",
         hrPassword,
         employeeEmail: "samira.malik@staffhub.example",
+        secondEmployeeEmail: "bilal.ahmed@staffhub.example",
         employeePassword
     };
 }

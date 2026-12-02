@@ -20,15 +20,21 @@ if (jwtSecret.length < 32) {
 
 const db = openDatabase(process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "staffhub.sqlite"));
 seedDatabase(db);
-const app = createApp({ db, jwtSecret, cookieSecure: production });
+const app = createApp({
+    db,
+    jwtSecret,
+    cookieSecure: production,
+    trustProxy: production || process.env.TRUST_PROXY === "1"
+});
 const port = Number(process.env.PORT || 3000);
-const host = process.env.HOST || "127.0.0.1";
+const host = process.env.HOST || (production ? "0.0.0.0" : "127.0.0.1");
 
 const server = app.listen(port, host, () => {
     console.log(`StaffHub is running at http://${host}:${port}`);
     if (!production) {
         console.log("Demo HR login: hr@staffhub.example / StaffHubAdmin!2026");
         console.log("Demo employee login: samira.malik@staffhub.example / StaffHubUser!2026");
+        console.log("Second demo employee: bilal.ahmed@staffhub.example / StaffHubUser!2026");
     }
 });
 
