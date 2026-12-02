@@ -24,6 +24,21 @@ window.StaffHubData = (() => {
         return `EMP-${String(highest + 1).padStart(4, "0")}`;
     }
 
+    // Hides links to HR-only pages for non-HR users (the server enforces the rule regardless).
+    async function hideHrOnlyLinks() {
+        try {
+            const user = await StaffHubApi.currentUser();
+            if (!["HR", "Admin"].includes(user.role)) {
+                document.querySelectorAll('a[href="add-employee.html"]').forEach((link) => {
+                    link.hidden = true;
+                });
+            }
+        } catch {
+            // Signed-out users are redirected by the page itself.
+        }
+    }
+    hideHrOnlyLinks();
+
     function bindLogout(button) {
         if (!button) {
             return;
@@ -33,7 +48,7 @@ window.StaffHubData = (() => {
             button.disabled = true;
             try {
                 await StaffHubApi.logout();
-                window.location.assign("index.html");
+                window.location.assign("login.html");
             } catch (error) {
                 button.disabled = false;
                 window.alert(error.message);

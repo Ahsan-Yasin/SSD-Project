@@ -1,9 +1,13 @@
 "use strict";
 
-const path = require("node:path");
-const { openDatabase, seedDatabase } = require("./index");
+const { connectDatabase, seedDatabase } = require("./index");
 
-const db = openDatabase(process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "staffhub.sqlite"));
-seedDatabase(db);
-db.close();
-console.log("StaffHub database is initialized and seeded.");
+(async () => {
+    const { client, db } = connectDatabase();
+    await seedDatabase(db);
+    await client.close();
+    console.log("StaffHub MongoDB database is initialized and seeded.");
+})().catch((error) => {
+    console.error("Seeding failed:", error.message);
+    process.exit(1);
+});

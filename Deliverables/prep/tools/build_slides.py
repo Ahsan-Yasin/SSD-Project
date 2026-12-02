@@ -358,14 +358,14 @@ def slide_architecture(prs, n):
 
     arrow(s, 10.2, 2.95, 10.75, 2.95, color=TEAL_DARK, width=2.5)
     arrow(s, 10.2, 5.25, 10.75, 5.25, color=TEAL_DARK, width=2.5)
-    box(10.75, 2.0, 2.0, 1.9, "SQLite", "better-sqlite3\nin /tmp", fill=TEAL_TINT)
-    box(10.75, 4.3, 2.0, 1.9, "Upload store", "/tmp, outside\nweb root", fill=TEAL_TINT)
-    text(s, 10.6, 6.25, 2.3, 0.4, "Demo data resets on cold start", size=12, color=MUTED,
+    box(10.75, 2.0, 2.0, 1.9, "MongoDB Atlas", "shared cloud DB", fill=TEAL_TINT)
+    box(10.75, 4.3, 2.0, 1.9, "Attachments", "binary in MongoDB,\nnot on disk", fill=TEAL_TINT)
+    text(s, 10.6, 6.25, 2.3, 0.4, "One DB shared by all instances", size=12, color=MUTED,
          align=PP_ALIGN.CENTER, margins=(0, 0, 0, 0))
 
     text(s, 0.6, 5.2, 5.4, 1.4, [
         {"text": "Stack", "size": 16, "color": TEAL_DARK, "font": FONT_SEMI, "space_after": 2},
-        {"text": "Node.js 20 · Express 5 · better-sqlite3 · bcryptjs · "
+        {"text": "Node.js 20 · Express 5 · MongoDB · bcryptjs · "
                  "jsonwebtoken · Helmet · express-rate-limit · vanilla HTML/CSS/JS",
          "size": 16, "color": INK},
     ], margins=(0, 0, 0, 0))
@@ -373,9 +373,9 @@ def slide_architecture(prs, n):
           "The browser talks to the app only over HTTPS. Vercel's edge ends TLS and runs our "
           "Express API as one serverless function, and every request, even for HTML pages, passes "
           "through security layers in order: headers, origin check, authentication, role check, "
-          "then validation before any database call. SQLite and uploads live in the function's "
-          "/tmp folder, outside the web root; honest limitation: demo data resets on a cold start, "
-          "so production would use a managed database and object storage.")
+          "then validation before any database call. Data lives in a shared MongoDB Atlas database "
+          "used by every instance, and leave attachments are stored inside MongoDB, so nothing "
+          "depends on the function's local disk.")
 
 
 def slide_auth(prs, n):
@@ -468,16 +468,16 @@ def slide_validation(prs, n):
 
 
 def slide_sqli_xss(prs, n):
-    s = content_slide(prs, "SQL injection & XSS protection", "Security implementation 4/5", n)
-    card(s, 0.85, 1.65, 5.8, 5.0, "SQL injection", [
-        "User input is always a parameter, never part of the SQL text",
+    s = content_slide(prs, "Query injection & XSS protection", "Security implementation 4/5", n)
+    card(s, 0.85, 1.65, 5.8, 5.0, "Query injection (NoSQL)", [
+        "User input is always a parameter, never built into a query string",
         "`' OR '1'='1' --` at login → **401**",
         "`EMP-0042' OR '1'='1` as ID → **404**",
     ], size=19)
     rect(s, 1.1, 5.0, 5.3, 1.35, fill=NAVY, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
     text(s, 1.3, 5.0, 5.0, 1.35, [
-        {"text": "db.prepare(\"SELECT ... FROM users", "space_after": 0},
-        {"text": "  WHERE email = ?\").get(email)", "space_after": 0},
+        {"text": "db.collection(\"users\")", "space_after": 0},
+        {"text": "  .findOne({ email })", "space_after": 0},
     ], size=16, color=WHITE, font=FONT_CODE, anchor=MSO_ANCHOR.MIDDLE, margins=(0, 0, 0, 0))
     card(s, 6.95, 1.65, 5.8, 5.0, "XSS, clickjacking & CSRF", [
         "User data shown with `textContent`, never `innerHTML`",
@@ -487,7 +487,7 @@ def slide_sqli_xss(prs, n):
         "Plus SameSite=Strict cookie",
     ], size=19)
     notes(s, "Ahsan", 30,
-          "For SQL injection, user input is always passed as a parameter, so a classic "
+          "For query injection, we only use driver filter objects, never string queries, plus strict input validation, so a classic "
           "OR 1 equals 1 payload is just a wrong password. For XSS, we write user data with "
           "textContent, so HTML is shown as plain text, and our Content Security Policy blocks "
           "inline scripts anyway. Cross-site requests are blocked by the origin check and the "
@@ -502,7 +502,7 @@ def slide_files(prs, n):
              ("One file per request, max 2 MB", "else 409 / 413"),
              ("Magic bytes: PDF, PNG or JPEG; extension must agree", "else 415"),
              ("Random UUID name, SHA-256 recorded", "original name sanitised"),
-             ("Stored outside web root", "never served statically")]
+             ("Stored as binary in MongoDB", "never served statically")]
     w, gap = 2.22, 0.2
     for i, (label, sub) in enumerate(steps):
         x = 0.85 + i * (w + gap)
@@ -530,7 +530,7 @@ def slide_files(prs, n):
           "Employees can attach a supporting document to a pending leave request. The server, not "
           "the browser, decides if it is safe: it checks the owner, a 2 MB limit, and the real "
           "file type from its first bytes, so renaming a file to .pdf does not work. Files get a "
-          "random name, are stored outside the web root, and only the owner can download them. "
+          "random name, are stored inside MongoDB, and only the owner can download them. "
           "Secrets such as the JWT key live only in Vercel's environment variables, never in "
           "our code.")
 
@@ -605,7 +605,7 @@ def slide_weaknesses(prs, n):
         ["Protected pages served before client redirect", "Server-side requireAuth / requireRole on page routes", "401 / 403"],
         ["No clear response to oversized bodies", "10 KB limit with a controlled error", "413"],
         ["No CSP or anti-framing headers", "Helmet CSP, frame-ancestors 'none', nosniff", "Headers set"],
-        ["File \"upload\" checked only in the browser", "Magic bytes, 2 MB, random names outside web root, owner-only download", "SEC-12 to 16"],
+        ["File \"upload\" checked only in the browser", "Magic bytes, 2 MB, random names, stored in MongoDB, owner-only download", "SEC-12 to 16"],
         ["First Vercel deploy was static only: pages public, login 404", "Express as a Vercel function; all routes pass auth guards; trust proxy, Secure cookie", "401 / login OK"],
         ["Final live test: cookie Path=/api, logged-in users got 401 on portal", "Cookie Path=/ (HttpOnly, Secure, SameSite kept); login limit counts failures only", "Portal 200"],
     ]
@@ -624,7 +624,7 @@ def slide_contributions(prs, n):
         ("Ahsan", "23F-3063", "Employee Directory", [
             "Authenticated `GET /api/employees` and `/:id`",
             "Search, department & status filters, sorting",
-            "Employee details view loaded from SQLite",
+            "Employee details view loaded from MongoDB",
             "Safe rendering with `textContent`",
         ], "Demo: search, filter, open details"),
         ("Taneer", "23F-3100", "Add Employee Record", [

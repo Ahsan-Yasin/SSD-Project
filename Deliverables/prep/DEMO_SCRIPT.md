@@ -36,7 +36,7 @@ Live site: **https://ssd-sable.vercel.app**  (backup: local `npm start` -> http:
 
 ### Step 1 – Access without login (SEC-01) – 30 s
 - Normal window, not logged in. Type in the address bar: `https://ssd-sable.vercel.app/portal.html`
-- **Audience sees:** `{"error":"Authentication required."}` (HTTP 401).
+- **Audience sees:** the server redirects (HTTP 302) straight to the login page - the protected page is never sent. (The API, e.g. `/api/me`, returns `{"error":"Authentication required."}` with HTTP 401.)
 - **Say:** "The server itself checks the session before sending the page. It is not just a JavaScript redirect – you cannot skip it."
 
 ### Step 2 – Wrong password + SQL injection login (SEC-07, SEC-09) – 40 s   [logins 1–2]
@@ -61,7 +61,7 @@ Live site: **https://ssd-sable.vercel.app**  (backup: local `npm start` -> http:
 
 ### Step 5 – Unauthorised role (SEC-03) – 30 s
 - Still as Samira, type `https://ssd-sable.vercel.app/add-employee.html`
-- **Sees:** `{"error":"You do not have permission to perform this operation."}` (HTTP 403).
+- **Sees:** the server redirects her back to her portal (HTTP 302) - the HR page is never sent. The HR-only API `POST /api/employees` returns 403 `{"error":"You do not have permission to perform this operation."}`.
 - **Say:** "Samira is an Employee. Only HR or Admin can add employees – checked on the server by `requireRole`."
 
 ### Step 6 – Another user's data (SEC-04 / SEC-14) – 60 s   [login 4]

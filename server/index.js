@@ -1,8 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
-const path = require("node:path");
-const { openDatabase, seedDatabase } = require("../database");
+const { connectDatabase, seedDatabase } = require("../database");
 const { createApp } = require("./app");
 
 const production = process.env.NODE_ENV === "production";
@@ -18,14 +17,21 @@ if (jwtSecret.length < 32) {
     throw new Error("JWT_SECRET must be at least 32 characters.");
 }
 
-const databasePath = path.resolve(process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "staffhub.sqlite"));
-const uploadDir = path.resolve(process.env.UPLOAD_DIR || path.join(path.dirname(databasePath), "uploads"));
-const db = openDatabase(databasePath);
-seedDatabase(db);
+const { client, db } = connectDatabase();
+let readyPromise = null;
+function ready() {
+    if (!readyPromise) {
+        readyPromise = seedDatabase(db).catch((error) => {
+            readyPromise = null;
+            throw error;
+        });
+    }
+    return readyPromise;
+}
 const app = createApp({
     db,
     jwtSecret,
-    uploadDir,
+    ready,
     cookieSecure: production,
     trustProxy: production || process.env.TRUST_PROXY === "1"
 });
@@ -43,8 +49,7 @@ const server = app.listen(port, host, () => {
 
 function shutdown() {
     server.close(() => {
-        db.close();
-        process.exit(0);
+        client.close().finally(() => process.exit(0));
     });
 }
 

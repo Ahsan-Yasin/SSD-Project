@@ -180,7 +180,7 @@ Add-Result "HEALTH" "GET /api/health (site and database up)" "200" "200 $($healt
 
 # SEC-01: protected resources without a session
 $r = Invoke-Http -Path "/portal.html"
-Test-Status "SEC-01" "Open /portal.html with no session" 401 $r
+Test-Status "SEC-01" "Open /portal.html with no session (redirect to login)" 302 $r
 $r = Invoke-Http -Path "/api/employees"
 Test-Status "SEC-01b" "GET /api/employees with no session" 401 $r
 
@@ -218,7 +218,7 @@ $newEmployee = @{ id = "EMP-0999"; name = "Test Person"; email = "test.person@st
 $r = Invoke-Http -Method POST -Path "/api/employees" -Json $newEmployee -Token $samira
 Test-Status "SEC-03" "Employee POST /api/employees (HR only)" 403 $r
 $r = Invoke-Http -Path "/add-employee.html" -Token $samira
-Test-Status "SEC-03b" "Employee opens /add-employee.html" 403 $r
+Test-Status "SEC-03b" "Employee opens /add-employee.html (sent back to portal)" 302 $r
 
 # Log in as HR                                                    [login 2 of 5]
 $hr = Get-SessionToken (Login $HrEmail $HrPassword)

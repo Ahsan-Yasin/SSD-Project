@@ -12,6 +12,7 @@ const helmet = require("helmet");
 const jwt = require("jsonwebtoken");
 const multer = require("multer");
 const { departments } = require("../database/seed-data");
+const { nextSequence, timestamp } = require("../database");
 
 const COOKIE_NAME = "staffhub_session";
 const JWT_ISSUER = "staffhub";
@@ -34,24 +35,42 @@ const ATTACHMENT_TYPES = [
     { mimeType: "image/jpeg", signature: Buffer.from([0xff, 0xd8, 0xff]), extensions: [".jpg", ".jpeg"] }
 ];
 
-function publicUser(db, userId) {
-    return db.prepare(`
-        SELECT users.id, users.email, users.role, employees.id AS employeeId,
-            employees.name, employees.department, employees.designation
-        FROM users
-        JOIN employees ON employees.id = users.employee_id
-        WHERE users.id = ?
-    `).get(userId);
+async function publicUser(db, userId) {
+    const user = await db.collection("users").findOne({ _id: userId }, { projection: { passwordHash: 0 } });
+    if (!user) return undefined;
+    const employee = await db.collection("employees").findOne({ _id: user.employeeId });
+    if (!employee) return undefined;
+    return { id: user._id, email: user.email, role: user.role, employeeId: employee._id,
+        name: employee.name, department: employee.department, designation: employee.designation };
 }
 
-function employeeRows(db, recent = false) {
-    const order = recent ? "created_at DESC, id ASC" : "name COLLATE NOCASE ASC";
-    return db.prepare(`
-        SELECT id, name, email, department, designation, join_date AS joinDate,
-            status, created_at AS createdAt
-        FROM employees
-        ORDER BY ${order}
-    `).all();
+function toEmployee(doc) {
+    return { id: doc._id, name: doc.name, email: doc.email, department: doc.department,
+        designation: doc.designation, joinDate: doc.joinDate, status: doc.status, createdAt: doc.createdAt };
+}
+
+async function employeeRows(db, recent = false) {
+    const cursor = db.collection("employees").find({});
+    const rows = recent
+        ? await cursor.sort({ createdAt: -1, _id: 1 }).toArray()
+        : await cursor.sort({ name: 1 }).collation({ locale: "en", strength: 2 }).toArray();
+    return rows.map(toEmployee);
+}
+
+function attachmentMetadata(attachment) {
+    if (!attachment || !attachment.originalName) return null;
+    return { originalName: attachment.originalName, mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes, uploadedAt: attachment.uploadedAt };
+}
+
+async function leaveRequestRows(db, userId, requestId) {
+    const filter = { userId };
+    if (requestId !== undefined && requestId !== null) filter._id = requestId;
+    const rows = await db.collection("leaveRequests")
+        .find(filter, { projection: { "attachment.data": 0 } })
+        .sort({ createdAt: -1, _id: -1 }).toArray();
+    return rows.map((row) => ({ id: row._id, type: row.type, start: row.startDate, end: row.endDate,
+        reason: row.reason, status: row.status, createdAt: row.createdAt, attachment: attachmentMetadata(row.attachment) }));
 }
 
 function isValidCalendarDate(value) {
@@ -62,7 +81,40 @@ function isValidCalendarDate(value) {
     return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value;
 }
 
-function validateEmployee(input, db) {
+function detectAttachmentType(buffer) {
+    return ATTACHMENT_TYPES.find((type) => buffer.length >= type.signature.length
+        && buffer.subarray(0, type.signature.length).equals(type.signature)) || null;
+}
+
+function sanitiseOriginalName(name) {
+    // Keep only the final path segment (defeats "../" and "C:\" tricks), then allow a small safe
+    // character set. The result is display metadata only; it never becomes a filesystem path.
+    const baseName = String(name || "").replace(/\\/g, "/").split("/").pop().normalize("NFKC");
+    let safe = baseName
+        .replace(/[^A-Za-z0-9._ -]/g, "_")
+        .replace(/\s+/g, " ")
+        .replace(/\.{2,}/g, ".")
+        .replace(/^[\s.]+/, "")
+        .trim();
+    const extension = path.extname(safe).toLowerCase();
+    if (!safe || safe === extension) {
+        safe = `attachment${extension}`;
+    }
+    if (safe.length > MAX_ORIGINAL_NAME_LENGTH) {
+        safe = `${safe.slice(0, MAX_ORIGINAL_NAME_LENGTH - extension.length).trimEnd()}${extension}`;
+    }
+    return safe;
+}
+
+function parseRequestId(value) {
+    if (typeof value !== "string" || !/^\d{1,15}$/.test(value)) {
+        return null;
+    }
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+async function validateEmployee(input, db) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
         return { error: "Enter valid employee details." };
     }
@@ -97,11 +149,11 @@ function validateEmployee(input, db) {
         return { error: "Choose a joining date between 1 Jan 2015 and 90 days from today." };
     }
 
-    const duplicate = db.prepare(`
-        SELECT id = ? AS duplicateId, lower(email) = lower(?) AS duplicateEmail
-        FROM employees
-        WHERE id = ? OR lower(email) = lower(?)
-    `).get(id, email, id, email);
+    const duplicates = await db.collection("employees").find({ $or: [{ _id: id }, { emailLower: email }] }).toArray();
+    const duplicate = {
+        duplicateId: duplicates.some((row) => row._id === id),
+        duplicateEmail: duplicates.some((row) => row.emailLower === email)
+    };
     if (duplicate?.duplicateId) {
         return { error: "That employee ID is already in use.", field: "id", status: 409 };
     }
@@ -114,78 +166,9 @@ function validateEmployee(input, db) {
     };
 }
 
-function detectAttachmentType(buffer) {
-    return ATTACHMENT_TYPES.find((type) => buffer.length >= type.signature.length
-        && buffer.subarray(0, type.signature.length).equals(type.signature)) || null;
-}
-
-function sanitiseOriginalName(name) {
-    // Keep only the final path segment (defeats "../" and "C:\" tricks), then allow a small safe
-    // character set. The result is display metadata only; it never becomes a filesystem path.
-    const baseName = String(name || "").replace(/\\/g, "/").split("/").pop().normalize("NFKC");
-    let safe = baseName
-        .replace(/[^A-Za-z0-9._ -]/g, "_")
-        .replace(/\s+/g, " ")
-        .replace(/\.{2,}/g, ".")
-        .replace(/^[\s.]+/, "")
-        .trim();
-    const extension = path.extname(safe).toLowerCase();
-    if (!safe || safe === extension) {
-        safe = `attachment${extension}`;
-    }
-    if (safe.length > MAX_ORIGINAL_NAME_LENGTH) {
-        safe = `${safe.slice(0, MAX_ORIGINAL_NAME_LENGTH - extension.length).trimEnd()}${extension}`;
-    }
-    return safe;
-}
-
-function attachmentMetadata(row) {
-    if (!row || !row.attachmentName) {
-        return null;
-    }
-    return {
-        originalName: row.attachmentName,
-        mimeType: row.attachmentType,
-        sizeBytes: row.attachmentSize,
-        uploadedAt: row.attachmentUploadedAt
-    };
-}
-
-function leaveRequestRows(db, userId, requestId) {
-    const rows = db.prepare(`
-        SELECT leave_requests.id, leave_requests.type, leave_requests.start_date AS start,
-            leave_requests.end_date AS end, leave_requests.reason, leave_requests.status,
-            leave_requests.created_at AS createdAt,
-            leave_attachments.original_name AS attachmentName, leave_attachments.mime_type AS attachmentType,
-            leave_attachments.size_bytes AS attachmentSize, leave_attachments.uploaded_at AS attachmentUploadedAt
-        FROM leave_requests
-        LEFT JOIN leave_attachments ON leave_attachments.leave_request_id = leave_requests.id
-        WHERE leave_requests.user_id = ? AND (? IS NULL OR leave_requests.id = ?)
-        ORDER BY leave_requests.created_at DESC, leave_requests.id DESC
-    `).all(userId, requestId ?? null, requestId ?? null);
-    return rows.map((row) => ({
-        id: row.id,
-        type: row.type,
-        start: row.start,
-        end: row.end,
-        reason: row.reason,
-        status: row.status,
-        createdAt: row.createdAt,
-        attachment: attachmentMetadata(row)
-    }));
-}
-
-function parseRequestId(value) {
-    if (typeof value !== "string" || !/^\d{1,15}$/.test(value)) {
-        return null;
-    }
-    const id = Number(value);
-    return Number.isSafeInteger(id) && id >= 1 ? id : null;
-}
-
-function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, uploadDir }) {
+function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, ready }) {
     if (!db) {
-        throw new Error("A connected SQLite database is required.");
+        throw new Error("A MongoDB database is required.");
     }
     if (typeof jwtSecret !== "string" || jwtSecret.length < 32) {
         throw new Error("JWT secret must be at least 32 characters.");
@@ -193,11 +176,6 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
 
     const app = express();
     const root = path.resolve(__dirname, "..");
-    // Uploaded files are kept outside every statically served folder and are only ever returned
-    // through the owner-checked download route below.
-    const attachmentDirectory = path.resolve(uploadDir || process.env.UPLOAD_DIR
-        || path.join(os.tmpdir(), "staffhub-uploads"));
-    fs.mkdirSync(attachmentDirectory, { recursive: true });
     const attachmentUpload = multer({
         storage: multer.memoryStorage(),
         defParamCharset: "utf8",
@@ -242,6 +220,11 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
     }));
     app.use(express.json({ limit: "10kb" }));
     app.use(cookieParser());
+    // Wait for the shared MongoDB connection and seed data before handling a request.
+    app.use(async (req, res, next) => {
+        if (ready) await ready();
+        next();
+    });
     app.use("/api", (req, res, next) => {
         res.set("Cache-Control", "no-store");
         if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && req.get("origin")) {
@@ -254,7 +237,7 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
     });
 
     // Returns the signed-in user for a valid session cookie, or null for a missing/invalid/expired one.
-    function sessionUser(req) {
+    async function sessionUser(req) {
         const token = req.cookies[COOKIE_NAME];
         if (!token) {
             return null;
@@ -268,7 +251,7 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
             if (typeof claims.sub !== "string" || !/^\d+$/.test(claims.sub)) {
                 return null;
             }
-            return publicUser(db, Number(claims.sub)) || null;
+            return (await publicUser(db, Number(claims.sub))) || null;
         } catch (error) {
             if (error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError) {
                 return null;
@@ -277,10 +260,10 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
         }
     }
 
-    function requireAuth(req, res, next) {
+    async function requireAuth(req, res, next) {
         let user;
         try {
-            user = sessionUser(req);
+            user = await sessionUser(req);
         } catch (error) {
             return next(error);
         }
@@ -292,10 +275,10 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
     }
 
     // Protected HTML pages send signed-out visitors to the login page instead of a raw JSON error.
-    function requirePageAuth(req, res, next) {
+    async function requirePageAuth(req, res, next) {
         let user;
         try {
-            user = sessionUser(req);
+            user = await sessionUser(req);
         } catch (error) {
             return next(error);
         }
@@ -316,8 +299,15 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
         };
     }
 
-    app.get("/api/health", (req, res) => {
-        res.json({ status: "ok", database: db.open ? "connected" : "unavailable" });
+    app.get("/api/health", async (req, res) => {
+        let connected = false;
+        try {
+            await db.command({ ping: 1 });
+            connected = true;
+        } catch {
+            connected = false;
+        }
+        res.json({ status: "ok", database: connected ? "connected" : "unavailable" });
     });
 
     app.post("/api/auth/login", rateLimit({
@@ -329,7 +319,7 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
         standardHeaders: "draft-7",
         legacyHeaders: false,
         message: { error: "Too many login attempts. Try again later." }
-    }), (req, res) => {
+    }), async (req, res) => {
         const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
         const password = typeof req.body?.password === "string" ? req.body.password : "";
         if (email.length > 254 || !EMAIL_PATTERN.test(email) || !password
@@ -337,21 +327,21 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
             return res.status(401).json({ error: "Invalid email or password." });
         }
 
-        const user = db.prepare("SELECT id, email, password_hash AS passwordHash FROM users WHERE email = ?").get(email);
+        const user = await db.collection("users").findOne({ email });
         const passwordMatches = user && bcrypt.compareSync(password, user.passwordHash);
         if (!passwordMatches) {
             return res.status(401).json({ error: "Invalid email or password." });
         }
 
         const token = jwt.sign({}, jwtSecret, {
-            subject: String(user.id),
+            subject: String(user._id),
             issuer: JWT_ISSUER,
             audience: JWT_AUDIENCE,
             expiresIn: TOKEN_TTL_SECONDS,
             algorithm: "HS256"
         });
         res.cookie(COOKIE_NAME, token, cookieOptions);
-        res.json({ authenticated: true, expiresIn: TOKEN_TTL_SECONDS, user: publicUser(db, user.id) });
+        res.json({ authenticated: true, expiresIn: TOKEN_TTL_SECONDS, user: await publicUser(db, user._id) });
     });
 
     app.post("/api/auth/logout", (req, res) => {
@@ -364,62 +354,55 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
         res.json({ user: req.user });
     });
 
-    app.get("/api/portal", requireAuth, (req, res) => {
-        const profile = db.prepare(`
-            SELECT id AS employeeId, name, email, department, designation, join_date AS joinDate, status
-            FROM employees WHERE id = ?
-        `).get(req.user.employeeId);
-        const balances = db.prepare(`
-            SELECT annual, sick, casual FROM leave_balances WHERE user_id = ?
-        `).get(req.user.id) || { annual: 0, sick: 0, casual: 0 };
-        const announcements = db.prepare(`
-            SELECT title, body, published_on AS publishedOn
-            FROM announcements ORDER BY published_on DESC, id DESC
-        `).all();
+    app.get("/api/portal", requireAuth, async (req, res) => {
+        const employee = await db.collection("employees").findOne({ _id: req.user.employeeId });
+        const profile = employee && { employeeId: employee._id, name: employee.name, email: employee.email,
+            department: employee.department, designation: employee.designation, joinDate: employee.joinDate, status: employee.status };
+        const user = await db.collection("users").findOne({ _id: req.user.id }, { projection: { balances: 1 } });
+        const balances = user?.balances || { annual: 0, sick: 0, casual: 0 };
+        const announcements = (await db.collection("announcements").find({}).sort({ publishedOn: -1, _id: -1 }).toArray())
+            .map((item) => ({ title: item.title, body: item.body, publishedOn: item.publishedOn }));
         res.json({ profile, balances, announcements });
     });
 
-    app.get("/api/employees", requireAuth, (req, res) => {
-        res.json({ employees: employeeRows(db, req.query.sort === "recent") });
+    app.get("/api/employees", requireAuth, async (req, res) => {
+        res.json({ employees: await employeeRows(db, req.query.sort === "recent") });
     });
 
-    app.get("/api/employees/:id", requireAuth, (req, res) => {
-        const employee = db.prepare(`
-            SELECT id, name, email, department, designation, join_date AS joinDate, status, created_at AS createdAt
-            FROM employees WHERE id = ?
-        `).get(req.params.id.toUpperCase());
+    app.get("/api/employees/:id", requireAuth, async (req, res) => {
+        const found = await db.collection("employees").findOne({ _id: String(req.params.id).toUpperCase() });
+        const employee = found && toEmployee(found);
         if (!employee) {
             return res.status(404).json({ error: "Employee not found." });
         }
         res.json({ employee });
     });
 
-    app.post("/api/employees", requireAuth, requireRole("HR", "Admin"), (req, res, next) => {
-        const result = validateEmployee(req.body, db);
+    app.post("/api/employees", requireAuth, requireRole("HR", "Admin"), async (req, res, next) => {
+        const result = await validateEmployee(req.body, db);
         if (result.error) {
             return res.status(result.status || 400).json({ error: result.error, field: result.field });
         }
 
         try {
             const employee = result.employee;
-            db.prepare(`
-                INSERT INTO employees (id, name, email, department, designation, join_date, status)
-                VALUES (@id, @name, @email, @department, @designation, @joinDate, @status)
-            `).run(employee);
+            await db.collection("employees").insertOne({ _id: employee.id, name: employee.name, email: employee.email,
+                emailLower: employee.email.toLowerCase(), department: employee.department, designation: employee.designation,
+                joinDate: employee.joinDate, status: employee.status, createdAt: timestamp() });
             res.status(201).json({ employee });
         } catch (error) {
-            if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+            if (error.code === 11000) {
                 return res.status(409).json({ error: "That employee ID or work email is already in use." });
             }
             next(error);
         }
     });
 
-    app.get("/api/leave-requests", requireAuth, (req, res) => {
-        res.json({ requests: leaveRequestRows(db, req.user.id) });
+    app.get("/api/leave-requests", requireAuth, async (req, res) => {
+        res.json({ requests: await leaveRequestRows(db, req.user.id) });
     });
 
-    app.post("/api/leave-requests", requireAuth, (req, res, next) => {
+    app.post("/api/leave-requests", requireAuth, async (req, res, next) => {
         const { type, startDate, endDate } = req.body || {};
         const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
         const today = new Date().toISOString().slice(0, 10);
@@ -434,43 +417,26 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
         }
 
         try {
-            const result = db.prepare(`
-                INSERT INTO leave_requests (user_id, type, start_date, end_date, reason)
-                VALUES (?, ?, ?, ?, ?)
-            `).run(req.user.id, type, startDate, endDate, reason);
-            const [request] = leaveRequestRows(db, req.user.id, Number(result.lastInsertRowid));
+            const id = await nextSequence(db, "leaveRequests");
+            await db.collection("leaveRequests").insertOne({ _id: id, userId: req.user.id, type, startDate, endDate,
+                reason, status: "Pending", createdAt: timestamp(), attachment: null });
+            const [request] = await leaveRequestRows(db, req.user.id, id);
             res.status(201).json({ request });
         } catch (error) {
             next(error);
         }
     });
 
-    app.delete("/api/leave-requests/:id", requireAuth, (req, res, next) => {
+    app.delete("/api/leave-requests/:id", requireAuth, async (req, res, next) => {
         const id = Number(req.params.id);
         if (!Number.isSafeInteger(id) || id < 1) {
             return res.status(400).json({ error: "Leave request ID is invalid." });
         }
         try {
-            const cancel = db.transaction(() => {
-                const attachment = db.prepare(`
-                    SELECT leave_attachments.stored_name AS storedName
-                    FROM leave_attachments
-                    JOIN leave_requests ON leave_requests.id = leave_attachments.leave_request_id
-                    WHERE leave_requests.id = ? AND leave_requests.user_id = ? AND leave_requests.status = 'Pending'
-                `).get(id, req.user.id);
-                // ON DELETE CASCADE removes the attachment row together with the request.
-                const result = db.prepare(`
-                    DELETE FROM leave_requests
-                    WHERE id = ? AND user_id = ? AND status = 'Pending'
-                `).run(id, req.user.id);
-                return { deleted: result.changes > 0, storedName: attachment?.storedName };
-            });
-            const outcome = cancel();
-            if (!outcome.deleted) {
+            // The attachment is stored inside the request document, so it is deleted with it.
+            const result = await db.collection("leaveRequests").deleteOne({ _id: id, userId: req.user.id, status: "Pending" });
+            if (result.deletedCount === 0) {
                 return res.status(404).json({ error: "Pending leave request not found." });
-            }
-            if (outcome.storedName && STORED_NAME_PATTERN.test(outcome.storedName)) {
-                fs.rmSync(path.join(attachmentDirectory, outcome.storedName), { force: true });
             }
             res.json({ deleted: true });
         } catch (error) {
@@ -478,16 +444,13 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
         }
     });
 
-    app.post("/api/leave-requests/:id/attachment", requireAuth, (req, res, next) => {
+    app.post("/api/leave-requests/:id/attachment", requireAuth, async (req, res, next) => {
         const id = parseRequestId(req.params.id);
         // Ownership and status are checked before the body is read. Requests that are missing,
         // owned by someone else or no longer pending all receive the same 404 (no existence leak).
-        const request = id && db.prepare(`
-            SELECT leave_requests.id,
-                EXISTS (SELECT 1 FROM leave_attachments WHERE leave_request_id = leave_requests.id) AS hasAttachment
-            FROM leave_requests
-            WHERE leave_requests.id = ? AND leave_requests.user_id = ? AND leave_requests.status = 'Pending'
-        `).get(id, req.user.id);
+        const found = id && await db.collection("leaveRequests").findOne(
+            { _id: id, userId: req.user.id, status: "Pending" }, { projection: { "attachment.data": 0 } });
+        const request = found && { id: found._id, hasAttachment: Boolean(found.attachment && found.attachment.originalName) };
         if (!request) {
             return res.status(404).json({ error: "Pending leave request not found." });
         }
@@ -495,7 +458,7 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
             return res.status(409).json({ error: "This leave request already has an attachment." });
         }
 
-        attachmentUpload(req, res, (uploadError) => {
+        attachmentUpload(req, res, async (uploadError) => {
             if (uploadError) {
                 if (uploadError.code === "LIMIT_FILE_SIZE") {
                     return res.status(413).json({ error: "File is too large. The maximum size is 2 MB." });
@@ -515,79 +478,43 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
                 return res.status(415).json({ error: "The file extension does not match the file contents." });
             }
 
-            const storedName = crypto.randomUUID();
-            const storedPath = path.join(attachmentDirectory, storedName);
-            try {
-                // "wx" refuses to overwrite an existing file; the name is server-generated only.
-                fs.writeFileSync(storedPath, req.file.buffer, { flag: "wx", mode: 0o600 });
-            } catch (error) {
-                return next(error);
-            }
-
             const attachment = {
-                leaveRequestId: request.id,
-                userId: req.user.id,
-                storedName,
                 originalName,
                 mimeType: detected.mimeType,
                 sizeBytes: req.file.buffer.length,
-                sha256: crypto.createHash("sha256").update(req.file.buffer).digest("hex")
+                sha256: crypto.createHash("sha256").update(req.file.buffer).digest("hex"),
+                uploadedAt: timestamp(),
+                data: req.file.buffer
             };
             try {
-                db.prepare(`
-                    INSERT INTO leave_attachments
-                        (leave_request_id, user_id, stored_name, original_name, mime_type, size_bytes, sha256)
-                    SELECT @leaveRequestId, @userId, @storedName, @originalName, @mimeType, @sizeBytes, @sha256
-                    WHERE EXISTS (
-                        SELECT 1 FROM leave_requests
-                        WHERE id = @leaveRequestId AND user_id = @userId AND status = 'Pending'
-                    )
-                `).run(attachment);
-            } catch (error) {
-                fs.rmSync(storedPath, { force: true });
-                if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
-                    return res.status(409).json({ error: "This leave request already has an attachment." });
+                // Stored in MongoDB (never on the web server's disk); only set while pending and empty.
+                const result = await db.collection("leaveRequests").updateOne(
+                    { _id: request.id, userId: req.user.id, status: "Pending", attachment: null },
+                    { $set: { attachment } }
+                );
+                if (result.matchedCount === 0) {
+                    const stillThere = await db.collection("leaveRequests").findOne(
+                        { _id: request.id, userId: req.user.id, status: "Pending" }, { projection: { _id: 1 } });
+                    return stillThere
+                        ? res.status(409).json({ error: "This leave request already has an attachment." })
+                        : res.status(404).json({ error: "Pending leave request not found." });
                 }
+            } catch (error) {
                 return next(error);
             }
-            const saved = db.prepare(`
-                SELECT original_name AS attachmentName, mime_type AS attachmentType,
-                    size_bytes AS attachmentSize, uploaded_at AS attachmentUploadedAt
-                FROM leave_attachments WHERE stored_name = ?
-            `).get(storedName);
-            if (!saved) {
-                // The request was cancelled while the file was being received.
-                fs.rmSync(storedPath, { force: true });
-                return res.status(404).json({ error: "Pending leave request not found." });
-            }
-            res.status(201).json({ attachment: attachmentMetadata(saved) });
+            res.status(201).json({ attachment: attachmentMetadata(attachment) });
         });
     });
 
-    app.get("/api/leave-requests/:id/attachment", requireAuth, (req, res, next) => {
+    app.get("/api/leave-requests/:id/attachment", requireAuth, async (req, res) => {
         const id = parseRequestId(req.params.id);
-        const attachment = id && db.prepare(`
-            SELECT leave_attachments.stored_name AS storedName, leave_attachments.original_name AS originalName,
-                leave_attachments.mime_type AS mimeType
-            FROM leave_attachments
-            JOIN leave_requests ON leave_requests.id = leave_attachments.leave_request_id
-            WHERE leave_attachments.leave_request_id = ?
-                AND leave_attachments.user_id = ? AND leave_requests.user_id = ?
-        `).get(id, req.user.id, req.user.id);
-        if (!attachment || !STORED_NAME_PATTERN.test(attachment.storedName)
+        const found = id && await db.collection("leaveRequests").findOne({ _id: id, userId: req.user.id });
+        const attachment = found && found.attachment;
+        if (!attachment || !attachment.data
             || !ATTACHMENT_TYPES.some((type) => type.mimeType === attachment.mimeType)) {
             return res.status(404).json({ error: "Attachment not found." });
         }
-
-        let content;
-        try {
-            content = fs.readFileSync(path.join(attachmentDirectory, attachment.storedName));
-        } catch (error) {
-            if (error.code === "ENOENT") {
-                return res.status(404).json({ error: "Attachment not found." });
-            }
-            return next(error);
-        }
+        const content = Buffer.from(attachment.data.buffer || attachment.data);
         // res.attachment() sets an RFC 6266/5987-encoded Content-Disposition: attachment header;
         // the Content-Type then comes from the magic-byte check, never from the filename.
         res.attachment(sanitiseOriginalName(attachment.originalName));
@@ -606,8 +533,14 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, up
     });
     app.get("/portal.html", requirePageAuth, (req, res) => res.sendFile(path.join(root, "portal.html")));
     app.get("/directory.html", requirePageAuth, (req, res) => res.sendFile(path.join(root, "directory.html")));
-    app.get("/add-employee.html", requirePageAuth, requireRole("HR", "Admin"), (req, res) =>
-        res.sendFile(path.join(root, "add-employee.html")));
+    app.get("/add-employee.html", requirePageAuth, (req, res) => {
+        if (!["HR", "Admin"].includes(req.user.role)) {
+            // Access is still denied server-side; the browser is just sent somewhere useful.
+            res.set("Cache-Control", "no-store");
+            return res.redirect(302, "/portal.html");
+        }
+        res.sendFile(path.join(root, "add-employee.html"));
+    });
     app.get("/404.html", (req, res) => res.sendFile(path.join(root, "404.html")));
     app.use("/css", express.static(path.join(root, "css"), { index: false, dotfiles: "deny" }));
     app.use("/js", express.static(path.join(root, "js"), { index: false, dotfiles: "deny" }));

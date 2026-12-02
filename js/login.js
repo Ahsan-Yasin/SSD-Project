@@ -78,9 +78,6 @@ loginForm.addEventListener("submit", async (event) => {
     }
 
     if (!validEmailFormat || !hasPassword) {
-        // Authentication failures must use one generic message; this prototype does not verify credentials.
-        loginError.textContent = "Invalid email or password.";
-        loginError.hidden = false;
         (validEmailFormat ? passwordInput : emailInput).focus();
         return;
     }

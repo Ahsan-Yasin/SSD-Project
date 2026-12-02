@@ -5,21 +5,21 @@
   "description": "StaffHub backend and database integration for Secure Software Development Activity 6",
   "main": "server/index.js",
   "scripts": {
-    "start": "node server/index.js",
-    "test": "node --test",
-    "db:seed": "node database/seed.js"
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --env-file-if-exists=.env --test",
+    "db:seed": "node --env-file-if-exists=.env database/seed.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
-    "better-sqlite3": "^12.2.0",
     "cookie-parser": "^1.4.7",
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.1",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
+    "mongodb": "^6.22.0",
     "multer": "^2.5.0"
   }
 }

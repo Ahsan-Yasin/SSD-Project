@@ -1,23 +1,53 @@
 "use strict";
 
-const fs = require("node:fs");
-const path = require("node:path");
-const Database = require("better-sqlite3");
+// MongoDB data layer. One shared database (MongoDB Atlas) is used by every server instance, so
+// data written on one Vercel function instance is immediately visible to all the others.
+
+const { MongoClient } = require("mongodb");
 const { employees, announcements } = require("./seed-data");
 
-const root = path.resolve(__dirname, "..");
-const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
+const SEED_VERSION = 1;
+const FIRST_LEAVE_REQUEST_ID = 100;
 
-function openDatabase(filename = process.env.DATABASE_PATH || path.join(root, "data", "staffhub.sqlite")) {
-    fs.mkdirSync(path.dirname(filename), { recursive: true });
-    const db = new Database(filename);
-    db.pragma("foreign_keys = ON");
-    db.pragma("journal_mode = WAL");
-    db.exec(schema);
-    return db;
+// Converts a Date to the "YYYY-MM-DD HH:MM:SS" UTC text format the API has always returned.
+function timestamp(date = new Date()) {
+    return date.toISOString().replace("T", " ").slice(0, 19);
 }
 
-function seedDatabase(db, options = {}) {
+function connectDatabase({ uri = process.env.MONGODB_URI, dbName = process.env.MONGODB_DB || "staffhub" } = {}) {
+    if (!uri) {
+        throw new Error("MONGODB_URI must be configured.");
+    }
+    const client = new MongoClient(uri, {
+        serverSelectionTimeoutMS: 10000,
+        maxPoolSize: 10
+    });
+    return { client, db: client.db(dbName) };
+}
+
+async function ensureIndexes(db) {
+    await Promise.all([
+        db.collection("employees").createIndex({ emailLower: 1 }, { unique: true }),
+        db.collection("employees").createIndex({ createdAt: -1, _id: 1 }),
+        db.collection("users").createIndex({ email: 1 }, { unique: true }),
+        db.collection("leaveRequests").createIndex({ userId: 1, createdAt: -1, _id: -1 }),
+        db.collection("loginAttempts").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+    ]);
+}
+
+async function ignoreDuplicate(promise) {
+    try {
+        return await promise;
+    } catch (error) {
+        // Two instances seeding at the same moment may race on the same unique key; either wins.
+        if (error?.code !== 11000) {
+            throw error;
+        }
+        return null;
+    }
+}
+
+async function seedDatabase(db, options = {}) {
     const bcrypt = require("bcryptjs");
     const hrPassword = options.hrPassword || process.env.STAFFHUB_HR_PASSWORD || "StaffHubAdmin!2026";
     const employeePassword = options.employeePassword || process.env.STAFFHUB_EMPLOYEE_PASSWORD || "StaffHubUser!2026";
@@ -25,63 +55,104 @@ function seedDatabase(db, options = {}) {
         || password.length < 12 || Buffer.byteLength(password, "utf8") > 72)) {
         throw new Error("Demo passwords must be at least 12 characters and no more than 72 UTF-8 bytes.");
     }
-    const insertEmployee = db.prepare(`
-        INSERT OR IGNORE INTO employees (id, name, email, department, designation, join_date, status, created_at)
-        VALUES (@id, @name, @email, @department, @designation, @joinDate, @status, @joinDate)
-    `);
-    const insertUser = db.prepare(`
-        INSERT OR IGNORE INTO users (email, password_hash, role, employee_id)
-        VALUES (@email, @passwordHash, @role, @employeeId)
-    `);
-    const insertBalance = db.prepare(`
-        INSERT OR IGNORE INTO leave_balances (user_id, annual, sick, casual)
-        VALUES (@userId, 12, 8, 4)
-    `);
-    const insertRequest = db.prepare(`
-        INSERT OR IGNORE INTO leave_requests (id, user_id, type, start_date, end_date, reason, status)
-        VALUES (@id, @userId, @type, @startDate, @endDate, '', @status)
-    `);
-    const insertAnnouncement = db.prepare(`
-        INSERT INTO announcements (title, body, published_on)
-        SELECT @title, @body, @publishedOn
-        WHERE NOT EXISTS (SELECT 1 FROM announcements WHERE title = @title)
-    `);
 
-    const seed = db.transaction(() => {
-        employees.forEach((employee) => insertEmployee.run(employee));
-        if (!db.prepare("SELECT 1 FROM users WHERE email = ?").get("hr@staffhub.example")) {
-            insertUser.run({
-                email: "hr@staffhub.example",
-                passwordHash: bcrypt.hashSync(hrPassword, 12),
-                role: "HR",
-                employeeId: "EMP-0058"
-            });
+    const meta = db.collection("meta");
+    if (await meta.findOne({ _id: "seed", version: SEED_VERSION })) {
+        return seedSummary(hrPassword, employeePassword);
+    }
+
+    await ensureIndexes(db);
+
+    const employeesCollection = db.collection("employees");
+    await Promise.all(employees.map((employee) => ignoreDuplicate(employeesCollection.updateOne(
+        { _id: employee.id },
+        {
+            $setOnInsert: {
+                name: employee.name,
+                email: employee.email,
+                emailLower: employee.email.toLowerCase(),
+                department: employee.department,
+                designation: employee.designation,
+                joinDate: employee.joinDate,
+                status: employee.status,
+                createdAt: employee.joinDate
+            }
+        },
+        { upsert: true }
+    ))));
+
+    // Seed users get fixed numeric ids so JWT subjects stay stable across every instance.
+    const seedUsers = [
+        { _id: 1, email: "hr@staffhub.example", password: hrPassword, role: "HR", employeeId: "EMP-0058" },
+        { _id: 2, email: "samira.malik@staffhub.example", password: employeePassword, role: "Employee", employeeId: "EMP-0042" },
+        // Second employee account: used to demonstrate that one employee cannot read or cancel
+        // another employee's leave requests or attachments (broken access control / IDOR test).
+        { _id: 3, email: "bilal.ahmed@staffhub.example", password: employeePassword, role: "Employee", employeeId: "EMP-0051" }
+    ];
+    const users = db.collection("users");
+    for (const user of seedUsers) {
+        if (await users.findOne({ email: user.email }, { projection: { _id: 1 } })) {
+            continue;
         }
-        if (!db.prepare("SELECT 1 FROM users WHERE email = ?").get("samira.malik@staffhub.example")) {
-            insertUser.run({
-                email: "samira.malik@staffhub.example",
-                passwordHash: bcrypt.hashSync(employeePassword, 12),
-                role: "Employee",
-                employeeId: "EMP-0042"
-            });
-        }
+        await ignoreDuplicate(users.updateOne(
+            { _id: user._id },
+            {
+                $setOnInsert: {
+                    email: user.email,
+                    passwordHash: bcrypt.hashSync(user.password, 12),
+                    role: user.role,
+                    employeeId: user.employeeId,
+                    balances: { annual: 12, sick: 8, casual: 4 },
+                    createdAt: timestamp()
+                }
+            },
+            { upsert: true }
+        ));
+    }
 
-        const hr = db.prepare("SELECT id FROM users WHERE email = ?").get("hr@staffhub.example");
-        const employee = db.prepare("SELECT id FROM users WHERE email = ?").get("samira.malik@staffhub.example");
-        insertBalance.run({ userId: hr.id });
-        insertBalance.run({ userId: employee.id });
-        insertRequest.run({ id: 1, userId: employee.id, type: "Casual", startDate: "2026-08-07", endDate: "2026-08-07", status: "Approved" });
-        insertRequest.run({ id: 2, userId: employee.id, type: "Annual", startDate: "2026-07-20", endDate: "2026-07-21", status: "Rejected" });
-        announcements.forEach((announcement) => insertAnnouncement.run(announcement));
-    });
+    const leaveRequests = db.collection("leaveRequests");
+    const seededRequests = [
+        { _id: 1, userId: 2, type: "Casual", startDate: "2026-08-07", endDate: "2026-08-07", status: "Approved", createdAt: "2026-08-01 09:00:00" },
+        { _id: 2, userId: 2, type: "Annual", startDate: "2026-07-20", endDate: "2026-07-21", status: "Rejected", createdAt: "2026-07-10 09:00:00" }
+    ];
+    await Promise.all(seededRequests.map(({ _id, ...request }) => ignoreDuplicate(leaveRequests.updateOne(
+        { _id },
+        { $setOnInsert: { ...request, reason: "", attachment: null } },
+        { upsert: true }
+    ))));
+    await db.collection("counters").updateOne(
+        { _id: "leaveRequests" },
+        { $max: { seq: FIRST_LEAVE_REQUEST_ID - 1 } },
+        { upsert: true }
+    );
 
-    seed();
+    await Promise.all(announcements.map((announcement) => ignoreDuplicate(db.collection("announcements").updateOne(
+        { title: announcement.title },
+        { $setOnInsert: { body: announcement.body, publishedOn: announcement.publishedOn } },
+        { upsert: true }
+    ))));
+
+    await meta.updateOne({ _id: "seed" }, { $set: { version: SEED_VERSION, seededAt: timestamp() } }, { upsert: true });
+    return seedSummary(hrPassword, employeePassword);
+}
+
+function seedSummary(hrPassword, employeePassword) {
     return {
         hrEmail: "hr@staffhub.example",
         hrPassword,
         employeeEmail: "samira.malik@staffhub.example",
+        secondEmployeeEmail: "bilal.ahmed@staffhub.example",
         employeePassword
     };
 }
 
-module.exports = { openDatabase, seedDatabase };
+async function nextSequence(db, name) {
+    const counter = await db.collection("counters").findOneAndUpdate(
+        { _id: name },
+        { $inc: { seq: 1 } },
+        { upsert: true, returnDocument: "after" }
+    );
+    return counter.seq;
+}
+
+module.exports = { connectDatabase, ensureIndexes, seedDatabase, nextSequence, timestamp };

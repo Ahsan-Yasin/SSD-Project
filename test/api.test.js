@@ -8,14 +8,15 @@ const path = require("node:path");
 const { after, before, test } = require("node:test");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { openDatabase, seedDatabase } = require("../database");
+const { connectDatabase, seedDatabase } = require("../database");
 const { createApp } = require("../server/app");
 
 const jwtSecret = crypto.randomBytes(48).toString("base64url");
 const hrPassword = "TestOnly-HR-Password-2026!";
 const employeePassword = "TestOnly-Employee-Password-2026!";
-const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "staffhub-activity6-"));
-const uploadDir = path.join(temporaryDirectory, "uploads");
+// Tests run against a throwaway database on the configured MongoDB server (MONGODB_URI).
+const testDbName = `staffhub_test_${crypto.randomBytes(4).toString("hex")}`;
+let client;
 let db;
 let server;
 let baseUrl;
@@ -43,17 +44,17 @@ function sessionCookie(response) {
 }
 
 before(async () => {
-    db = openDatabase(path.join(temporaryDirectory, "test.sqlite"));
-    seedDatabase(db, { hrPassword, employeePassword });
-    server = createApp({ db, jwtSecret, uploadDir }).listen(0, "127.0.0.1");
+    ({ client, db } = connectDatabase({ dbName: testDbName }));
+    await seedDatabase(db, { hrPassword, employeePassword });
+    server = createApp({ db, jwtSecret }).listen(0, "127.0.0.1");
     await new Promise((resolve) => server.once("listening", resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
 after(async () => {
     if (server) await new Promise((resolve) => server.close(resolve));
-    if (db?.open) db.close();
-    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+    if (db) await db.dropDatabase();
+    if (client) await client.close();
 });
 
 test("authentication, authorization, employee modules and leave data are persisted securely", async () => {
@@ -63,7 +64,7 @@ test("authentication, authorization, employee modules and leave data are persist
 
     const anonymousDirectory = await jsonRequest("/api/employees");
     assert.equal(anonymousDirectory.response.status, 401);
-    const storedHash = db.prepare("SELECT password_hash FROM users WHERE email = ?").get("hr@staffhub.example").password_hash;
+    const storedHash = (await db.collection("users").findOne({ email: "hr@staffhub.example" })).passwordHash;
     assert.notEqual(storedHash, hrPassword);
     assert.equal(bcrypt.compareSync(hrPassword, storedHash), true);
 
@@ -208,9 +209,11 @@ test("Final Activity 8 security test matrix", async (t) => {
 
     await t.test("cross-role page and API access are denied", async () => {
         const page = await fetch(`${baseUrl}/add-employee.html`, {
-            headers: { Cookie: employeeCookie }
+            headers: { Cookie: employeeCookie },
+            redirect: "manual"
         });
-        assert.equal(page.status, 403);
+        assert.equal(page.status, 302, "employees are sent back to their portal, never shown the HR page");
+        assert.equal(page.headers.get("location"), "/portal.html");
 
         const rejectedCreate = await jsonRequest("/api/employees", {
             method: "POST",
@@ -333,6 +336,8 @@ async function uploadAttachment(requestId, { cookie, content, filename, mimeType
     return { response, payload };
 }
 
+// Uploads are stored in MongoDB; this legacy directory must stay empty (nothing written to disk).
+const uploadDir = path.join(os.tmpdir(), "staffhub-uploads");
 function storedUploads() {
     return fs.existsSync(uploadDir) ? fs.readdirSync(uploadDir) : [];
 }
@@ -365,11 +370,9 @@ test("secure file handling: valid PDF upload, owner download and cleanup on canc
     assert.equal(uploaded.payload.attachment.mimeType, "application/pdf");
     assert.equal(uploaded.payload.attachment.sizeBytes, SAMPLE_PDF.length);
 
-    const row = db.prepare("SELECT stored_name, sha256 FROM leave_attachments WHERE leave_request_id = ?").get(request.id);
-    assert.match(row.stored_name, UUID_PATTERN);
+    const row = (await db.collection("leaveRequests").findOne({ _id: request.id })).attachment;
     assert.equal(row.sha256, crypto.createHash("sha256").update(SAMPLE_PDF).digest("hex"));
-    const storedPath = path.join(uploadDir, row.stored_name);
-    assert.equal(fs.existsSync(storedPath), true);
+    assert.equal(row.data.buffer.length, SAMPLE_PDF.length, "the file is stored in the database, not on disk");
 
     const listed = await jsonRequest("/api/leave-requests", { cookie: employeeCookie });
     const listedRequest = listed.payload.requests.find((item) => item.id === request.id);
@@ -395,8 +398,8 @@ test("secure file handling: valid PDF upload, owner download and cleanup on canc
 
     const cancelled = await jsonRequest(`/api/leave-requests/${request.id}`, { method: "DELETE", cookie: employeeCookie });
     assert.equal(cancelled.response.status, 200);
-    assert.equal(fs.existsSync(storedPath), false, "cancelling must delete the stored file");
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM leave_attachments WHERE leave_request_id = ?").get(request.id).count, 0);
+    assert.equal(await db.collection("leaveRequests").countDocuments({ _id: request.id }), 0,
+        "cancelling must delete the request together with its stored file");
 });
 
 test("Final presentation security test matrix (SEC-09 to SEC-18)", async (t) => {
@@ -418,7 +421,7 @@ test("Final presentation security test matrix (SEC-09 to SEC-18)", async (t) => 
         const result = await jsonRequest(`/api/employees/${injected}`, { cookie: employeeCookie });
         assert.equal(result.response.status, 404);
         assert.equal(result.payload.error, "Employee not found.");
-        assert.equal(db.prepare("SELECT COUNT(*) AS count FROM employees").get().count >= 9, true);
+        assert.equal((await db.collection("employees").countDocuments()) >= 9, true);
     });
 
     await t.test("SEC-11 stored XSS payload in a leave reason is returned as inert text", async () => {
@@ -509,14 +512,11 @@ test("Final presentation security test matrix (SEC-09 to SEC-18)", async (t) => 
             assert.equal(originalName.includes(".."), false);
             assert.equal(originalName.includes("/") || originalName.includes("\\"), false);
 
-            const row = db.prepare("SELECT stored_name FROM leave_attachments WHERE leave_request_id = ?").get(request.id);
-            assert.match(row.stored_name, UUID_PATTERN);
-            assert.equal(fs.existsSync(path.join(uploadDir, row.stored_name)), true);
+            const row = (await db.collection("leaveRequests").findOne({ _id: request.id })).attachment;
+            assert.equal(row.originalName, originalName);
             await jsonRequest(`/api/leave-requests/${request.id}`, { method: "DELETE", cookie: employeeCookie });
         }
-        assert.equal(storedUploads().every((name) => UUID_PATTERN.test(name)), true);
-        assert.equal(fs.existsSync(path.resolve(uploadDir, "..", "..", "server", "app.js.pdf")), false);
-        assert.equal(fs.existsSync(path.resolve(uploadDir, "..", "server")), false, "nothing may escape the upload directory");
+        assert.equal(fs.existsSync(path.join(__dirname, "..", "server", "app.js.pdf")), false, "nothing is written to disk");
         assert.deepEqual(fs.readFileSync(path.join(__dirname, "..", "server", "app.js")), appSource);
     });
 
@@ -542,7 +542,7 @@ test("Final presentation security test matrix (SEC-09 to SEC-18)", async (t) => 
 
     await t.test("SEC-17 login brute force is rate limited with 429", async () => {
         // A separate app instance has its own rate-limit store, so this does not lock out other tests.
-        const limitedServer = createApp({ db, jwtSecret, uploadDir }).listen(0, "127.0.0.1");
+        const limitedServer = createApp({ db, jwtSecret }).listen(0, "127.0.0.1");
         await new Promise((resolve) => limitedServer.once("listening", resolve));
         const limitedUrl = `http://127.0.0.1:${limitedServer.address().port}`;
         try {

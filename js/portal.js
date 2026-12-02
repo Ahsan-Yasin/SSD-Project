@@ -357,13 +357,20 @@ cancelDialog.addEventListener("click", (event) => {
     if (event.target === cancelDialog) closeCancelDialog(true);
 });
 
+function greeting() {
+    const hour = new Date().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 17) return "Good afternoon";
+    return "Good evening";
+}
+
 (async () => {
     try {
         const [portal, requests] = await Promise.all([
             StaffHubApi.portal(),
             StaffHubApi.leaveRequests()
         ]);
-        document.querySelector("#welcome-title").textContent = `Good morning, ${portal.profile.name.split(" ")[0]}.`;
+        document.querySelector("#welcome-title").textContent = `${greeting()}, ${portal.profile.name.split(" ")[0]}.`;
         document.querySelector(".welcome-subtitle").textContent = "Here is your workday overview.";
         document.querySelector("#profile-department").textContent = portal.profile.department;
         document.querySelector("#profile-employee-id").textContent = portal.profile.employeeId;
