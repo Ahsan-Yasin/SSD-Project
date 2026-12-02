@@ -1,0 +1,87 @@
+StaffHub - How to run the automated tests
+==========================================
+
+There are two automated tests. Each one is a single command.
+Run them in a terminal (PowerShell) inside the project folder:
+
+    D:\Coding\WEB\SSD\ahsan\SSD-Project
+
+
+ONE-TIME SETUP (only the first time, or on a new computer)
+----------------------------------------------------------
+1. Install Node.js 22 or newer from https://nodejs.org
+2. In the project folder run:
+
+       npm install
+
+3. Make sure the file ".env" exists in the project folder. It holds the
+   database key (MONGODB_URI). It is NOT on GitHub on purpose; keep your
+   own copy.
+
+
+TEST 1 - Test the live website (use this one for the demo)
+----------------------------------------------------------
+Command:
+
+    npm run check:site
+
+What it does:
+- Opens the real website https://ssd-sable.vercel.app and goes through
+  every part of it automatically, like a real user would.
+- Prints each check as PASS or FAIL in plain English, in 7 sections:
+    1. Site is up (server and database connected)
+    2. Login and sessions (all 3 accounts log in and stay logged in)
+    3. Access control (signed-out users, employees and attackers are blocked)
+    4. HR: employee directory and Add employee
+    5. Employee: leave requests and file attachments
+    6. One employee cannot touch another employee's data
+    7. Cancel and logout
+- Also tries attacks and shows them being blocked: wrong password,
+  login injection, tampered session cookie, request from another
+  website, fake PDF (.exe renamed), file over 2 MB, script in a form.
+- Takes about 30 seconds. It is slowed down slightly on purpose so the
+  audience can read each line.
+- Ends with:   RESULT: ALL 40 CHECKS PASSED
+- Saves a copy of the results to:  evidence\website-check-results.txt
+- Deletes the test employee it creates, so the website stays clean.
+
+Options:
+- Run at full speed (no pauses):
+      $env:CHECK_DELAY_MS=0; npm run check:site
+- Test a copy running on your own computer instead of the live site:
+      npm run check:site -- http://127.0.0.1:3000
+
+
+TEST 2 - Code tests (developer test suite)
+------------------------------------------
+Command:
+
+    npm test
+
+What it does:
+- Starts the app on your computer with a temporary test database,
+  runs 21 security and feature tests, then deletes the test database.
+- Ends with:   pass 21   fail 0
+
+
+RUN THE WEBSITE ON YOUR OWN COMPUTER (optional)
+-----------------------------------------------
+    npm start
+
+Then open http://127.0.0.1:3000 in a browser.
+
+
+DEMO ACCOUNTS (fictional)
+-------------------------
+HR:        hr@staffhub.example            /  StaffHubAdmin!2026
+Employee:  samira.malik@staffhub.example  /  StaffHubUser!2026
+Employee:  bilal.ahmed@staffhub.example   /  StaffHubUser!2026
+
+
+IF SOMETHING FAILS
+------------------
+- "fetch failed" or every line FAIL: check your internet connection and
+  run the command again.
+- "MONGODB_URI must be configured": the .env file is missing from the
+  project folder.
+- One FAIL line: the line shows what it expected and what it got.
