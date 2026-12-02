@@ -1,0 +1,39 @@
+StaffHub final presentation - automated test results
+Date: 2026-12-02
+Command: npm test  (node --test, Node v24.12.0)
+
+
+> staffhub-activity-6@1.0.0 test
+> node --test
+
+✔ authentication, authorization, employee modules and leave data are persisted securely (1397.1376ms)
+▶ Final Activity 8 security test matrix
+  ✔ protected HTML pages reject anonymous access (2.5269ms)
+  ✔ invalid and modified JWT cookies are rejected (3.3873ms)
+  ✔ cross-role page and API access are denied (6.9854ms)
+  ✔ leave ownership prevents another account from cancelling a request (3.3375ms)
+  ✔ unexpected, oversized and SQL-like inputs are rejected or rendered safely (8.8952ms)
+  ✔ logout clears the session cookie and blocks further access (387.3317ms)
+✔ Final Activity 8 security test matrix (414.146ms)
+✔ session cookie is scoped to the whole site so protected pages load after login (441.2088ms)
+✔ secure file handling: valid PDF upload, owner download and cleanup on cancel (40.3057ms)
+▶ Final presentation security test matrix (SEC-09 to SEC-18)
+  ✔ SEC-09 SQL injection in login is rejected without bypass (7.4345ms)
+  ✔ SEC-10 SQL-injection-like employee ID returns 404 (parameterised query) (6.4998ms)
+  ✔ SEC-11 stored XSS payload in a leave reason is returned as inert text (14.0419ms)
+  ✔ SEC-12 executable or HTML renamed to .pdf is rejected with 415 (28.9216ms)
+  ✔ SEC-13 upload larger than 2 MB is rejected with 413 (74.9551ms)
+  ✔ SEC-14 Employee 2 cannot download or replace Employee 1's attachment (368.3325ms)
+  ✔ SEC-15 upload and download without a session return 401 (8.4812ms)
+  ✔ SEC-16 path-traversal filename is stored under a random name and sanitised (26.0407ms)
+  ✔ SEC-18 cross-origin state-changing requests are rejected with 403 (8.3091ms)
+  ✔ SEC-17 login brute force is rate limited with 429 (3276.5474ms)
+✔ Final presentation security test matrix (SEC-09 to SEC-18) (3822.0993ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7652.6204

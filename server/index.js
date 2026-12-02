@@ -18,11 +18,14 @@ if (jwtSecret.length < 32) {
     throw new Error("JWT_SECRET must be at least 32 characters.");
 }
 
-const db = openDatabase(process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "staffhub.sqlite"));
+const databasePath = path.resolve(process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "staffhub.sqlite"));
+const uploadDir = path.resolve(process.env.UPLOAD_DIR || path.join(path.dirname(databasePath), "uploads"));
+const db = openDatabase(databasePath);
 seedDatabase(db);
 const app = createApp({
     db,
     jwtSecret,
+    uploadDir,
     cookieSecure: production,
     trustProxy: production || process.env.TRUST_PROXY === "1"
 });

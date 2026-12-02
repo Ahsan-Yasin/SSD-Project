@@ -22,6 +22,7 @@ const formError = document.querySelector("#leave-form-error");
 const portalError = document.querySelector("#portal-error");
 const announcementList = document.querySelector("#announcement-list");
 const announcementEmpty = document.querySelector("#announcement-empty");
+const MAX_SUPPORT_FILE_BYTES = 2 * 1024 * 1024;
 let requestToCancel = null;
 
 StaffHubData.bindLogout(logoutButton);
@@ -64,17 +65,17 @@ function validateSupportFile() {
         supportFileError.textContent = "Choose a PDF, JPG, or PNG file.";
         return false;
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > MAX_SUPPORT_FILE_BYTES) {
         supportFileInput.value = "";
         supportFileInput.setAttribute("aria-invalid", "true");
         supportFileStatus.textContent = "";
-        supportFileError.textContent = "File must be 5 MB or smaller.";
+        supportFileError.textContent = "File must be 2 MB or smaller.";
         return false;
     }
 
     supportFileInput.removeAttribute("aria-invalid");
     supportFileError.textContent = "";
-    supportFileStatus.textContent = `Selected: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB). The file is not uploaded.`;
+    supportFileStatus.textContent = `Selected: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB). It is uploaded with your request and checked again on the server.`;
     return true;
 }
 
@@ -156,6 +157,22 @@ function formatDate(dateValue) {
     return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" }).format(date);
 }
 
+function createAttachmentLink(requestId, attachment) {
+    const paragraph = document.createElement("p");
+    paragraph.className = "leave-dates request-attachment";
+    const label = document.createElement("span");
+    label.textContent = "Document: ";
+    const link = document.createElement("a");
+    link.href = StaffHubApi.attachmentUrl(requestId);
+    link.setAttribute("download", "");
+    // The filename is user-supplied, so it is only ever inserted as text.
+    link.textContent = attachment.originalName;
+    const size = document.createElement("span");
+    size.textContent = ` (${Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB)`;
+    paragraph.append(label, link, size);
+    return paragraph;
+}
+
 function createRequestItem(request) {
     const item = document.createElement("li");
     item.className = "leave-item";
@@ -186,6 +203,9 @@ function createRequestItem(request) {
         text.textContent = request.reason;
         reason.append(label, text);
         main.append(reason);
+    }
+    if (request.attachment) {
+        main.append(createAttachmentLink(request.id, request.attachment));
     }
     item.append(main);
 
@@ -245,6 +265,7 @@ leaveForm.addEventListener("submit", async (event) => {
     if (!validateLeaveForm()) return;
 
     const submitButton = leaveForm.querySelector('button[type="submit"]');
+    const supportFile = supportFileInput.files[0] || null;
     submitButton.disabled = true;
     try {
         const request = await StaffHubApi.addLeaveRequest({
@@ -253,6 +274,14 @@ leaveForm.addEventListener("submit", async (event) => {
             endDate: endDate.value,
             reason: reasonInput.value
         });
+        let uploadError = null;
+        if (supportFile) {
+            try {
+                request.attachment = await StaffHubApi.uploadAttachment(request.id, supportFile);
+            } catch (error) {
+                uploadError = error;
+            }
+        }
         leaveList.prepend(createRequestItem(request));
         statusFilter.value = "all";
         updateHistoryFilter();
@@ -262,6 +291,16 @@ leaveForm.addEventListener("submit", async (event) => {
         supportFileStatus.textContent = "";
         clearLeaveErrors();
         historyStatus.textContent = "Leave request saved to the database with Pending status.";
+        if (uploadError) {
+            if (uploadError.status === 401) {
+                window.location.replace("login.html");
+                return;
+            }
+            formError.textContent = `Your leave request was saved, but the supporting document was not uploaded: ${uploadError.message}`;
+            formError.hidden = false;
+        } else if (supportFile) {
+            historyStatus.textContent = "Leave request saved with its supporting document.";
+        }
     } catch (error) {
         if (error.status === 401) {
             window.location.replace("login.html");

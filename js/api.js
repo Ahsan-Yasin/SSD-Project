@@ -8,7 +8,8 @@ window.StaffHubApi = (() => {
                 credentials: "same-origin",
                 ...options,
                 headers: {
-                    ...(options.body ? { "Content-Type": "application/json" } : {}),
+                    // FormData bodies (file uploads) let the browser set the multipart boundary itself.
+                    ...(typeof options.body === "string" ? { "Content-Type": "application/json" } : {}),
                     ...options.headers
                 }
             });
@@ -16,7 +17,7 @@ window.StaffHubApi = (() => {
             throw new Error("Cannot connect to StaffHub. Start the backend server and try again.");
         }
 
-        const payload = await response.json();
+        const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
             const error = new Error(payload.error || "The request could not be completed.");
             error.status = response.status;
@@ -45,6 +46,15 @@ window.StaffHubApi = (() => {
             method: "POST",
             body: JSON.stringify(leaveRequest)
         })).request,
-        cancelLeaveRequest: (id) => request(`/api/leave-requests/${encodeURIComponent(id)}`, { method: "DELETE" })
+        cancelLeaveRequest: (id) => request(`/api/leave-requests/${encodeURIComponent(id)}`, { method: "DELETE" }),
+        attachmentUrl: (id) => `/api/leave-requests/${encodeURIComponent(id)}/attachment`,
+        uploadAttachment: async (id, file) => {
+            const formData = new FormData();
+            formData.append("file", file);
+            return (await request(`/api/leave-requests/${encodeURIComponent(id)}/attachment`, {
+                method: "POST",
+                body: formData
+            })).attachment;
+        }
     };
 })();

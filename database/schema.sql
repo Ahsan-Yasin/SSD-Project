@@ -48,3 +48,20 @@ CREATE TABLE IF NOT EXISTS announcements (
     body TEXT NOT NULL,
     published_on TEXT NOT NULL
 );
+
+-- Supporting documents for leave requests. Files live in UPLOAD_DIR (outside the web root) under a
+-- random UUID name; only metadata is stored here. The original filename is sanitised display text.
+CREATE TABLE IF NOT EXISTS leave_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    leave_request_id INTEGER NOT NULL UNIQUE REFERENCES leave_requests(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    stored_name TEXT NOT NULL UNIQUE,
+    original_name TEXT NOT NULL CHECK (length(original_name) BETWEEN 1 AND 100),
+    mime_type TEXT NOT NULL CHECK (mime_type IN ('application/pdf', 'image/png', 'image/jpeg')),
+    size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 2097152),
+    sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+    uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_leave_attachments_user
+    ON leave_attachments(user_id);

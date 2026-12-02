@@ -1,5 +1,8 @@
 "use strict";
 
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const bcrypt = require("bcryptjs");
 const cookieParser = require("cookie-parser");
@@ -7,6 +10,7 @@ const express = require("express");
 const { rateLimit } = require("express-rate-limit");
 const helmet = require("helmet");
 const jwt = require("jsonwebtoken");
+const multer = require("multer");
 const { departments } = require("../database/seed-data");
 
 const COOKIE_NAME = "staffhub_session";
@@ -18,6 +22,17 @@ const EMPLOYEE_ID_PATTERN = /^EMP-\d{4}$/;
 const NAME_PATTERN = /^[A-Za-z][A-Za-z .'-]*[A-Za-z]$/;
 const DESIGNATION_PATTERN = /^[A-Za-z][A-Za-z &/-]*[A-Za-z]$/;
 const EMAIL_DOMAIN = "@staffhub.example";
+const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const MAX_ORIGINAL_NAME_LENGTH = 100;
+const STORED_NAME_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UNSUPPORTED_FILE_ERROR = "Only PDF, PNG or JPEG files are allowed.";
+// Allowed attachment types, identified by their leading "magic" bytes rather than by the
+// client-supplied filename or Content-Type, which an attacker fully controls.
+const ATTACHMENT_TYPES = [
+    { mimeType: "application/pdf", signature: Buffer.from("%PDF-", "ascii"), extensions: [".pdf"] },
+    { mimeType: "image/png", signature: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), extensions: [".png"] },
+    { mimeType: "image/jpeg", signature: Buffer.from([0xff, 0xd8, 0xff]), extensions: [".jpg", ".jpeg"] }
+];
 
 function publicUser(db, userId) {
     return db.prepare(`
@@ -99,7 +114,76 @@ function validateEmployee(input, db) {
     };
 }
 
-function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false }) {
+function detectAttachmentType(buffer) {
+    return ATTACHMENT_TYPES.find((type) => buffer.length >= type.signature.length
+        && buffer.subarray(0, type.signature.length).equals(type.signature)) || null;
+}
+
+function sanitiseOriginalName(name) {
+    // Keep only the final path segment (defeats "../" and "C:\" tricks), then allow a small safe
+    // character set. The result is display metadata only; it never becomes a filesystem path.
+    const baseName = String(name || "").replace(/\\/g, "/").split("/").pop().normalize("NFKC");
+    let safe = baseName
+        .replace(/[^A-Za-z0-9._ -]/g, "_")
+        .replace(/\s+/g, " ")
+        .replace(/\.{2,}/g, ".")
+        .replace(/^[\s.]+/, "")
+        .trim();
+    const extension = path.extname(safe).toLowerCase();
+    if (!safe || safe === extension) {
+        safe = `attachment${extension}`;
+    }
+    if (safe.length > MAX_ORIGINAL_NAME_LENGTH) {
+        safe = `${safe.slice(0, MAX_ORIGINAL_NAME_LENGTH - extension.length).trimEnd()}${extension}`;
+    }
+    return safe;
+}
+
+function attachmentMetadata(row) {
+    if (!row || !row.attachmentName) {
+        return null;
+    }
+    return {
+        originalName: row.attachmentName,
+        mimeType: row.attachmentType,
+        sizeBytes: row.attachmentSize,
+        uploadedAt: row.attachmentUploadedAt
+    };
+}
+
+function leaveRequestRows(db, userId, requestId) {
+    const rows = db.prepare(`
+        SELECT leave_requests.id, leave_requests.type, leave_requests.start_date AS start,
+            leave_requests.end_date AS end, leave_requests.reason, leave_requests.status,
+            leave_requests.created_at AS createdAt,
+            leave_attachments.original_name AS attachmentName, leave_attachments.mime_type AS attachmentType,
+            leave_attachments.size_bytes AS attachmentSize, leave_attachments.uploaded_at AS attachmentUploadedAt
+        FROM leave_requests
+        LEFT JOIN leave_attachments ON leave_attachments.leave_request_id = leave_requests.id
+        WHERE leave_requests.user_id = ? AND (? IS NULL OR leave_requests.id = ?)
+        ORDER BY leave_requests.created_at DESC, leave_requests.id DESC
+    `).all(userId, requestId ?? null, requestId ?? null);
+    return rows.map((row) => ({
+        id: row.id,
+        type: row.type,
+        start: row.start,
+        end: row.end,
+        reason: row.reason,
+        status: row.status,
+        createdAt: row.createdAt,
+        attachment: attachmentMetadata(row)
+    }));
+}
+
+function parseRequestId(value) {
+    if (typeof value !== "string" || !/^\d{1,15}$/.test(value)) {
+        return null;
+    }
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false, uploadDir }) {
     if (!db) {
         throw new Error("A connected SQLite database is required.");
     }
@@ -109,17 +193,35 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false }) 
 
     const app = express();
     const root = path.resolve(__dirname, "..");
+    // Uploaded files are kept outside every statically served folder and are only ever returned
+    // through the owner-checked download route below.
+    const attachmentDirectory = path.resolve(uploadDir || process.env.UPLOAD_DIR
+        || path.join(os.tmpdir(), "staffhub-uploads"));
+    fs.mkdirSync(attachmentDirectory, { recursive: true });
+    const attachmentUpload = multer({
+        storage: multer.memoryStorage(),
+        defParamCharset: "utf8",
+        limits: {
+            fileSize: MAX_ATTACHMENT_BYTES,
+            files: 1,
+            fields: 5,
+            fieldSize: 1024,
+            parts: 6,
+            headerPairs: 20
+        }
+    }).single("file");
     const cookieOptions = {
         httpOnly: true,
         secure: cookieSecure,
         sameSite: "strict",
-        path: "/api",
+        // "/" (not "/api") so the browser also sends the session to the server-guarded HTML pages.
+        path: "/",
         maxAge: TOKEN_TTL_SECONDS * 1000
     };
 
     app.disable("x-powered-by");
     if (trustProxy) {
-        // Hosted behind one TLS-terminating proxy (Railway): trust it so req.protocol is "https",
+        // Hosted behind one TLS-terminating proxy (Vercel edge): trust it so req.protocol is "https",
         // Secure cookies are sent and rate limiting uses the real client IP.
         app.set("trust proxy", 1);
     }
@@ -196,6 +298,9 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false }) 
     app.post("/api/auth/login", rateLimit({
         windowMs: 15 * 60 * 1000,
         limit: 10,
+        // Only failed attempts count, so legitimate sign-ins never lock a user out while
+        // password guessing is still blocked after 10 failures in 15 minutes.
+        skipSuccessfulRequests: true,
         standardHeaders: "draft-7",
         legacyHeaders: false,
         message: { error: "Too many login attempts. Try again later." }
@@ -286,12 +391,7 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false }) 
     });
 
     app.get("/api/leave-requests", requireAuth, (req, res) => {
-        const requests = db.prepare(`
-            SELECT id, type, start_date AS start, end_date AS end, reason, status, created_at AS createdAt
-            FROM leave_requests WHERE user_id = ?
-            ORDER BY created_at DESC, id DESC
-        `).all(req.user.id);
-        res.json({ requests });
+        res.json({ requests: leaveRequestRows(db, req.user.id) });
     });
 
     app.post("/api/leave-requests", requireAuth, (req, res, next) => {
@@ -313,10 +413,7 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false }) 
                 INSERT INTO leave_requests (user_id, type, start_date, end_date, reason)
                 VALUES (?, ?, ?, ?, ?)
             `).run(req.user.id, type, startDate, endDate, reason);
-            const request = db.prepare(`
-                SELECT id, type, start_date AS start, end_date AS end, reason, status, created_at AS createdAt
-                FROM leave_requests WHERE id = ? AND user_id = ?
-            `).get(result.lastInsertRowid, req.user.id);
+            const [request] = leaveRequestRows(db, req.user.id, Number(result.lastInsertRowid));
             res.status(201).json({ request });
         } catch (error) {
             next(error);
@@ -329,17 +426,153 @@ function createApp({ db, jwtSecret, cookieSecure = false, trustProxy = false }) 
             return res.status(400).json({ error: "Leave request ID is invalid." });
         }
         try {
-            const result = db.prepare(`
-                DELETE FROM leave_requests
-                WHERE id = ? AND user_id = ? AND status = 'Pending'
-            `).run(id, req.user.id);
-            if (result.changes === 0) {
+            const cancel = db.transaction(() => {
+                const attachment = db.prepare(`
+                    SELECT leave_attachments.stored_name AS storedName
+                    FROM leave_attachments
+                    JOIN leave_requests ON leave_requests.id = leave_attachments.leave_request_id
+                    WHERE leave_requests.id = ? AND leave_requests.user_id = ? AND leave_requests.status = 'Pending'
+                `).get(id, req.user.id);
+                // ON DELETE CASCADE removes the attachment row together with the request.
+                const result = db.prepare(`
+                    DELETE FROM leave_requests
+                    WHERE id = ? AND user_id = ? AND status = 'Pending'
+                `).run(id, req.user.id);
+                return { deleted: result.changes > 0, storedName: attachment?.storedName };
+            });
+            const outcome = cancel();
+            if (!outcome.deleted) {
                 return res.status(404).json({ error: "Pending leave request not found." });
+            }
+            if (outcome.storedName && STORED_NAME_PATTERN.test(outcome.storedName)) {
+                fs.rmSync(path.join(attachmentDirectory, outcome.storedName), { force: true });
             }
             res.json({ deleted: true });
         } catch (error) {
             next(error);
         }
+    });
+
+    app.post("/api/leave-requests/:id/attachment", requireAuth, (req, res, next) => {
+        const id = parseRequestId(req.params.id);
+        // Ownership and status are checked before the body is read. Requests that are missing,
+        // owned by someone else or no longer pending all receive the same 404 (no existence leak).
+        const request = id && db.prepare(`
+            SELECT leave_requests.id,
+                EXISTS (SELECT 1 FROM leave_attachments WHERE leave_request_id = leave_requests.id) AS hasAttachment
+            FROM leave_requests
+            WHERE leave_requests.id = ? AND leave_requests.user_id = ? AND leave_requests.status = 'Pending'
+        `).get(id, req.user.id);
+        if (!request) {
+            return res.status(404).json({ error: "Pending leave request not found." });
+        }
+        if (request.hasAttachment) {
+            return res.status(409).json({ error: "This leave request already has an attachment." });
+        }
+
+        attachmentUpload(req, res, (uploadError) => {
+            if (uploadError) {
+                if (uploadError.code === "LIMIT_FILE_SIZE") {
+                    return res.status(413).json({ error: "File is too large. The maximum size is 2 MB." });
+                }
+                return res.status(400).json({ error: "Upload exactly one file in the \"file\" field." });
+            }
+            if (!req.file || !Buffer.isBuffer(req.file.buffer)) {
+                return res.status(400).json({ error: "Upload exactly one file in the \"file\" field." });
+            }
+
+            const detected = detectAttachmentType(req.file.buffer);
+            if (!detected) {
+                return res.status(415).json({ error: UNSUPPORTED_FILE_ERROR });
+            }
+            const originalName = sanitiseOriginalName(req.file.originalname);
+            if (!detected.extensions.includes(path.extname(originalName).toLowerCase())) {
+                return res.status(415).json({ error: "The file extension does not match the file contents." });
+            }
+
+            const storedName = crypto.randomUUID();
+            const storedPath = path.join(attachmentDirectory, storedName);
+            try {
+                // "wx" refuses to overwrite an existing file; the name is server-generated only.
+                fs.writeFileSync(storedPath, req.file.buffer, { flag: "wx", mode: 0o600 });
+            } catch (error) {
+                return next(error);
+            }
+
+            const attachment = {
+                leaveRequestId: request.id,
+                userId: req.user.id,
+                storedName,
+                originalName,
+                mimeType: detected.mimeType,
+                sizeBytes: req.file.buffer.length,
+                sha256: crypto.createHash("sha256").update(req.file.buffer).digest("hex")
+            };
+            try {
+                db.prepare(`
+                    INSERT INTO leave_attachments
+                        (leave_request_id, user_id, stored_name, original_name, mime_type, size_bytes, sha256)
+                    SELECT @leaveRequestId, @userId, @storedName, @originalName, @mimeType, @sizeBytes, @sha256
+                    WHERE EXISTS (
+                        SELECT 1 FROM leave_requests
+                        WHERE id = @leaveRequestId AND user_id = @userId AND status = 'Pending'
+                    )
+                `).run(attachment);
+            } catch (error) {
+                fs.rmSync(storedPath, { force: true });
+                if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+                    return res.status(409).json({ error: "This leave request already has an attachment." });
+                }
+                return next(error);
+            }
+            const saved = db.prepare(`
+                SELECT original_name AS attachmentName, mime_type AS attachmentType,
+                    size_bytes AS attachmentSize, uploaded_at AS attachmentUploadedAt
+                FROM leave_attachments WHERE stored_name = ?
+            `).get(storedName);
+            if (!saved) {
+                // The request was cancelled while the file was being received.
+                fs.rmSync(storedPath, { force: true });
+                return res.status(404).json({ error: "Pending leave request not found." });
+            }
+            res.status(201).json({ attachment: attachmentMetadata(saved) });
+        });
+    });
+
+    app.get("/api/leave-requests/:id/attachment", requireAuth, (req, res, next) => {
+        const id = parseRequestId(req.params.id);
+        const attachment = id && db.prepare(`
+            SELECT leave_attachments.stored_name AS storedName, leave_attachments.original_name AS originalName,
+                leave_attachments.mime_type AS mimeType
+            FROM leave_attachments
+            JOIN leave_requests ON leave_requests.id = leave_attachments.leave_request_id
+            WHERE leave_attachments.leave_request_id = ?
+                AND leave_attachments.user_id = ? AND leave_requests.user_id = ?
+        `).get(id, req.user.id, req.user.id);
+        if (!attachment || !STORED_NAME_PATTERN.test(attachment.storedName)
+            || !ATTACHMENT_TYPES.some((type) => type.mimeType === attachment.mimeType)) {
+            return res.status(404).json({ error: "Attachment not found." });
+        }
+
+        let content;
+        try {
+            content = fs.readFileSync(path.join(attachmentDirectory, attachment.storedName));
+        } catch (error) {
+            if (error.code === "ENOENT") {
+                return res.status(404).json({ error: "Attachment not found." });
+            }
+            return next(error);
+        }
+        // res.attachment() sets an RFC 6266/5987-encoded Content-Disposition: attachment header;
+        // the Content-Type then comes from the magic-byte check, never from the filename.
+        res.attachment(sanitiseOriginalName(attachment.originalName));
+        res.set({
+            "Content-Type": attachment.mimeType,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; sandbox"
+        });
+        res.send(content);
     });
 
     app.get(["/", "/index.html", "/login.html"], (req, res, next) => {

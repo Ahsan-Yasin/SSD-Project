@@ -1595,3 +1595,8 @@ h3 {
         animation-iteration-count: 1 !important;
     }
 }
+
+.request-attachment a {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
